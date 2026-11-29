@@ -17,15 +17,16 @@ In the game's launcher, open the Mod Manager and tick "Multiplayer Campaign". Le
 
 **Host**
 
-1. Agree who plays which faction.
-2. Start the helper, naming every human faction and your own:
+1. Start the helper with your own faction:
    ```
-   mpc-helper host -relay http://RELAY:8643 -humans romans_brutii,gauls,germans -me gauls
+   mpc-helper host -relay http://RELAY:8643 -me gauls
    ```
-   It prints a room code. Send it to the other players.
-3. In the game choose **New Game**, then **Multiplayer Campaign**, and start it. The Julii are the only choice on that screen whoever you are playing; the real choice of factions comes next.
-4. Answer the setup messages (press End Turn to open each one). They ask about groups of factions first, then the factions in each group you said Yes to.
-5. If nobody plays the Julii, press End Turn once more. The game moves on to the first human faction.
+   It prints a room code. Send it to the other players and wait until the helper lists everyone under "players in the room".
+2. In the game choose **New Game**, then **Multiplayer Campaign**, and start it. The Julii are the only choice on that screen whoever you are playing.
+3. The game already knows who is playing: one "Multiplayer campaign ready" message appears (press End Turn to open it).
+4. If nobody plays the Julii, press End Turn once more. The game moves on to the first human faction.
+
+If the helper could not find the mod folder, or fewer than two players had joined, the game asks who is playing instead: groups of factions first, then the factions in each group you said Yes to. The map stays hidden until you have finished.
 
 **Everyone else**
 
@@ -33,7 +34,11 @@ In the game's launcher, open the Mod Manager and tick "Multiplayer Campaign". Le
 mpc-helper join -relay http://RELAY:8643 -room CODE -me germans
 ```
 
-Faction names for `-humans` and `-me`: `romans_julii`, `romans_brutii`, `romans_scipii`, `macedon`, `egypt`, `seleucid`, `carthage`, `parthia`, `pontus`, `gauls`, `germans`, `britons`, `armenia`, `dacia`, `greek_cities`, `numidia`, `scythia`, `spain`, `thrace`.
+Join before the host starts the campaign. After the first turn has been sent, the list of players is fixed.
+
+Next time, `mpc-helper` with nothing after it carries on with the same room and faction.
+
+Faction names for `-me`: `romans_julii`, `romans_brutii`, `romans_scipii`, `macedon`, `egypt`, `seleucid`, `carthage`, `parthia`, `pontus`, `gauls`, `germans`, `britons`, `armenia`, `dacia`, `greek_cities`, `numidia`, `scythia`, `spain`, `thrace`.
 
 ## Each turn
 

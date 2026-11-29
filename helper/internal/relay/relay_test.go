@@ -54,7 +54,7 @@ func TestSortHumansUsesTurnOrder(t *testing.T) {
 	if strings.Join(got, ",") != "romans_julii,gauls,germans" {
 		t.Fatalf("got %v", got)
 	}
-	for _, bad := range [][]string{{"gauls"}, {"gauls", "gauls"}, {"gauls", "atlantis"}, {"gauls", "slave"}} {
+	for _, bad := range [][]string{{"gauls", "gauls"}, {"gauls", "atlantis"}, {"gauls", "slave"}} {
 		if _, err := SortHumans(bad); err == nil {
 			t.Errorf("SortHumans(%v) should fail", bad)
 		}
@@ -191,4 +191,57 @@ func TestIdleRoomsAreDroppedAndRoomLimitHolds(t *testing.T) {
 	}
 	clock = clock.Add(2 * time.Hour)
 	createRoom(t, ts, "gauls", "germans") // the idle room has been dropped
+}
+
+func postJoin(t *testing.T, base, faction string) (*http.Response, State) {
+	t.Helper()
+	resp, err := http.Post(base+"/join?faction="+faction, "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var st State
+	_ = json.NewDecoder(resp.Body).Decode(&st)
+	return resp, st
+}
+
+func TestLobbyFillsUpThenLocksOnFirstTurn(t *testing.T) {
+	ts := newTestServer(t, DefaultOptions())
+	st := createRoom(t, ts) // no factions: an open lobby
+	base := ts.URL + "/v1/rooms/" + st.Room
+	if len(st.Humans) != 0 || st.Locked {
+		t.Fatalf("new lobby: %+v", st)
+	}
+
+	postJoin(t, base, "germans")
+	resp := put(t, base+"/save?from=germans&name=save_a.sav", []byte("x"))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("upload with one player: %s", resp.Status)
+	}
+
+	postJoin(t, base, "romans_julii")
+	_, st = postJoin(t, base, "germans") // joining twice changes nothing
+	if strings.Join(st.Humans, ",") != "romans_julii,germans" {
+		t.Fatalf("humans after joins: %v", st.Humans)
+	}
+	if resp, _ := postJoin(t, base, "atlantis"); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown faction joined: %s", resp.Status)
+	}
+
+	put(t, base+"/save?from=romans_julii&name=save_a.sav", []byte("x")).Body.Close()
+	resp2, _ := http.Get(base)
+	_ = json.NewDecoder(resp2.Body).Decode(&st)
+	resp2.Body.Close()
+	if !st.Locked || st.Next != "germans" {
+		t.Fatalf("after first turn: %+v", st)
+	}
+
+	// The campaign has begun: a new faction is refused, a known one may reconnect.
+	if resp, _ := postJoin(t, base, "gauls"); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("late joiner: %s", resp.Status)
+	}
+	if resp, _ := postJoin(t, base, "germans"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("reconnect: %s", resp.Status)
+	}
 }

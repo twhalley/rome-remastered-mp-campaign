@@ -6,7 +6,7 @@ Status: the mod works on Linux in testing (patch 2.0.5). It has not been played 
 
 ## What it does
 
-- At the start of a new campaign it asks which factions are played by a human: first by group (Roman houses, Greek and Successor states, barbarian peoples, Africa and the East), then faction by faction inside the groups you said Yes to. Any number can be human, up to all 19 playable factions.
+- A new campaign knows who is playing. With the helper, the human factions are whoever has joined the host's room, and there are no setup questions. Without it, the game asks: first by group (Roman houses, Greek and Successor states, barbarian peoples, Africa and the East), then faction by faction inside the groups you said Yes to, with the map hidden until setup is finished. Any number can be human, up to all 19 playable factions. The choice is stored in the save.
 - When a player ends their turn, control passes to the next human faction in turn order. Computer factions in between take their turns as normal.
 - Each player gets a "your turn" message. End Turn stays blocked until it is answered, and the map is hidden (camera parked at the map's edge and locked) until then.
 - Saving and loading work at any point. After a load the map is hidden and a message asks whether you are the player whose turn it was; a different player answers No and presses End Turn to move the campaign on.

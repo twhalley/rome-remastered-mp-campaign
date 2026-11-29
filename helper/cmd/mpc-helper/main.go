@@ -1,11 +1,13 @@
 // mpc-helper passes the campaign save between players automatically.
 //
-//	mpc-helper host -relay URL -humans gauls,germans,romans_julii -me gauls
+//	mpc-helper host -relay URL -me gauls     open a room and wait for players
 //	mpc-helper join -relay URL -room CODE -me germans
+//	mpc-helper                               carry on with the last room
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"net/http"
@@ -22,32 +24,73 @@ import (
 	"github.com/twhalley/rome-remastered-mp-campaign/helper/internal/relay"
 )
 
-// defaultSavesDir guesses where the game keeps campaign saves. Only the Linux
-// path has been checked against a real install.
-func defaultSavesDir() string {
-	const tail = "Total War ROME REMASTERED/VFS/Local/Rome/saves"
+// gameDir guesses the game's user-data folder. Only the Linux path has been
+// checked against a real install.
+func gameDir() string {
+	const name = "Total War ROME REMASTERED"
 	home, _ := os.UserHomeDir()
 	switch runtime.GOOS {
 	case "windows":
-		return filepath.Join(os.Getenv("LOCALAPPDATA"), "Feral Interactive", filepath.FromSlash(tail))
+		return filepath.Join(os.Getenv("LOCALAPPDATA"), "Feral Interactive", name)
 	case "darwin":
-		return filepath.Join(home, "Library/Application Support/Feral Interactive", tail)
+		return filepath.Join(home, "Library/Application Support/Feral Interactive", name)
 	default:
-		return filepath.Join(home, ".local/share/feral-interactive", tail)
+		return filepath.Join(home, ".local/share/feral-interactive", name)
 	}
+}
+
+// session is what the helper remembers between runs.
+type session struct {
+	Relay string `json:"relay"`
+	Room  string `json:"room"`
+	Me    string `json:"me"`
+	Saves string `json:"saves"`
+}
+
+func sessionPath() string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "mpc-helper", "session.json")
+}
+
+func loadSession() (session, bool) {
+	var s session
+	data, err := os.ReadFile(sessionPath())
+	if err != nil || json.Unmarshal(data, &s) != nil || s.Room == "" {
+		return s, false
+	}
+	return s, true
+}
+
+func saveSession(s session) {
+	path := sessionPath()
+	if path == "" {
+		return
+	}
+	if os.MkdirAll(filepath.Dir(path), 0o700) != nil {
+		return
+	}
+	data, _ := json.MarshalIndent(s, "", "\t")
+	// The room code is the only credential, so keep the file private.
+	_ = os.WriteFile(path, data, 0o600)
 }
 
 func usage() {
 	fmt.Fprint(os.Stderr, `mpc-helper passes the campaign save between players.
 
-  mpc-helper host -relay URL -humans FACTION,FACTION,... -me FACTION
-  mpc-helper join -relay URL -room CODE -me FACTION
+  mpc-helper host -relay URL -me FACTION              open a room
+  mpc-helper join -relay URL -room CODE -me FACTION   join one
+  mpc-helper                                          carry on with your last room
 
 Factions: `+strings.Join(relay.Factions, ", ")+`
 
-Leave it running while you play. When you press End Turn it sends your
-end-of-turn autosave to the next player; when it is your turn it puts the save
-in your saves folder and tells you its name.
+The host starts first and gives the others the room code. Once everyone has
+joined, the host starts a new Multiplayer Campaign: the game already knows who
+is playing. Leave the helper running while you play. When you press End Turn it
+sends your turn to the next player; when it is your turn it puts the save in
+your saves folder and tells you its name.
 `)
 	os.Exit(2)
 }
@@ -59,21 +102,46 @@ func notify(title, body string) {
 	}
 }
 
+func fatal(args ...any) {
+	fmt.Fprintln(os.Stderr, args...)
+	os.Exit(1)
+}
+
 func main() {
-	if len(os.Args) < 2 || (os.Args[1] != "host" && os.Args[1] != "join") {
+	mode := "resume"
+	args := os.Args[1:]
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		mode, args = args[0], args[1:]
+	}
+	if mode != "host" && mode != "join" && mode != "resume" {
 		usage()
 	}
-	mode := os.Args[1]
+
 	fs := flag.NewFlagSet(mode, flag.ExitOnError)
 	relayURL := fs.String("relay", "", "relay address, e.g. https://relay.example")
 	room := fs.String("room", "", "room code (join)")
-	humans := fs.String("humans", "", "comma-separated human factions (host)")
 	me := fs.String("me", "", "your faction")
-	saves := fs.String("saves", defaultSavesDir(), "the game's saves folder")
+	saves := fs.String("saves", "", "the game's saves folder (default: found from the game's usual location)")
+	modDir := fs.String("mod-campaign-dir", "", "the mod's campaign folder, where the host's player list is written")
 	pattern := fs.String("autosave-regex", "", "file names that count as your end-of-turn autosave (default: the English name of your faction's)")
-	_ = fs.Parse(os.Args[2:])
-	if *relayURL == "" || *me == "" {
+	_ = fs.Parse(args)
+
+	if mode == "resume" {
+		s, ok := loadSession()
+		if !ok {
+			usage()
+		}
+		*relayURL, *room, *me = s.Relay, s.Room, s.Me
+		if *saves == "" {
+			*saves = s.Saves
+		}
+		fmt.Printf("Carrying on with your last room as %s.\n", s.Me)
+	}
+	if *relayURL == "" || *me == "" || (mode != "host" && *room == "") {
 		usage()
+	}
+	if *saves == "" {
+		*saves = filepath.Join(gameDir(), "VFS/Local/Rome/saves")
 	}
 	var re *regexp.Regexp // nil: the client works it out from the faction
 	if *pattern != "" {
@@ -87,30 +155,35 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	hc := &http.Client{Timeout: 90 * time.Second}
-
-	if mode == "host" {
-		list, err := relay.SortHumans(strings.Split(*humans, ","))
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "-humans:", err)
-			os.Exit(2)
-		}
-		st, err := client.CreateRoom(ctx, hc, *relayURL, list)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		*room = st.Room
-		fmt.Printf("Room created. Give the other players this code:\n\n    %s\n\n", st.Room)
-		fmt.Printf("They run: mpc-helper join -relay %s -room %s -me THEIR_FACTION\n\n", *relayURL, st.Room)
-	} else if *room == "" {
-		usage()
-	}
-
 	logf := func(format string, args ...any) {
 		fmt.Printf(time.Now().Format("15:04:05")+"  "+format+"\n", args...)
 	}
+
+	playersFile := ""
+	if mode == "host" {
+		st, err := client.CreateRoom(ctx, hc, *relayURL, nil)
+		if err != nil {
+			fatal(err)
+		}
+		*room = st.Room
+		fmt.Printf("Room open. Give the other players this code:\n\n    %s\n\n", st.Room)
+		fmt.Printf("They run: mpc-helper join -relay %s -room %s -me THEIR_FACTION\n", *relayURL, st.Room)
+		fmt.Println("When everyone is listed below, start a new Multiplayer Campaign in the game.")
+		fmt.Println()
+
+		if *modDir == "" {
+			*modDir = filepath.Join(gameDir(), "Mods/My Mods/mp-campaign/data/world/maps/campaign/imperial_campaign")
+		}
+		if info, err := os.Stat(*modDir); err != nil || !info.IsDir() {
+			logf("Mod folder not found (%s): the game will ask who is playing instead. Use -mod-campaign-dir to point at it.", *modDir)
+		} else {
+			playersFile = filepath.Join(*modDir, client.PlayersFileName)
+		}
+	}
+
 	c, err := client.New(client.Config{
 		Relay: *relayURL, Room: *room, Me: *me, SavesDir: *saves, Pattern: re, HTTP: hc, Log: logf,
+		PlayersFile: playersFile,
 		OnMyTurn: func(st relay.State, path string) {
 			name := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "save_"), ".sav")
 			logf("YOUR TURN. %s has finished.", st.From)
@@ -119,12 +192,11 @@ func main() {
 		},
 	})
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		fatal(err)
 	}
+	saveSession(session{Relay: *relayURL, Room: *room, Me: *me, Saves: *saves})
 	logf("Playing %s. Watching %s", *me, *saves)
 	if err := c.Run(ctx); err != nil && ctx.Err() == nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		fatal(err)
 	}
 }

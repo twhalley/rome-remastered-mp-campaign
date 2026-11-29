@@ -40,6 +40,12 @@ SOURCE_TERRAIN = "terrain/campaign/imperial_campaign"
 SEPARATE_NAME = "mp_campaign"
 LANGUAGES = ["en", "de", "es", "fr", "it", "ru", "zh_cn"]
 SCRIPT_NAME = "mpc_campaign_script.txt"
+# Rewritten by the host's helper with the players who have joined.
+PLAYERS_FILE = "mpc_players.txt"
+PLAYERS_DEFAULT = (
+    "; Rewritten by mpc-helper on the host's machine with the players in the room.\n"
+    "; As shipped it sets nothing up, so the game asks who is playing.\n"
+)
 MOD_FOLDER = "mp-campaign"
 NOT_PLAYABLE = {"romans_senate", "slave"}
 T = "\t"
@@ -132,7 +138,12 @@ def build_script(order: list[str], asked: list[str], debug_kill: str | None = No
         i = T * indent
         if n < len(steps):
             return prompt(indent, f"mpc_qf_{n}", f"mpc_qr_{n}", step_key(steps[n]))
-        return f"{i}set_counter mpc_ready 1\n" + prompt(indent, "mpc_nf", "mpc_nr", "MPC_READY")
+        # Setup is over: give the map back.
+        return (
+            f"{i}set_counter mpc_ready 1\n{i}set_counter mpc_welcomed 1\n"
+            f"{i}inhibit_camera_input false\n{i}console_command go_to_capital {first}\n"
+            + prompt(indent, "mpc_nf", "mpc_nr", "MPC_READY")
+        )
 
     def hide_map(indent: int) -> str:
         i = T * indent
@@ -147,12 +158,14 @@ def build_script(order: list[str], asked: list[str], debug_kill: str | None = No
     w(";\n; mpc_ready   1 once the players have chosen their factions\n")
     w("; mpc_step    which setup question is being asked\n")
     w("; mpc_h_X     1 if faction X is played by a human\n")
-    w("; mpc_cur     turn-order number of the human faction whose turn it is\n\n")
+    w("; mpc_cur     turn-order number of the human faction whose turn it is\n")
+    w("; mpc_welcomed  1 once the \"campaign ready\" message has been shown\n\n")
 
     w(f"{T}declare_persistent_counter mpc_ready\n")
     w(f"{T}declare_persistent_counter mpc_step\n")
     w(f"{T}declare_persistent_counter mpc_cur\n")
     w(f"{T}declare_persistent_counter mpc_boot\n")
+    w(f"{T}declare_persistent_counter mpc_welcomed\n")
     for f in humans:
         w(f"{T}declare_persistent_counter mpc_h_{f}\n")
     w(f"{T}declare_counter mpc_found\n")
@@ -165,9 +178,20 @@ def build_script(order: list[str], asked: list[str], debug_kill: str | None = No
     w("\n")
 
     # The script runs from the top on a new campaign and again on every load.
-    w("; --- setup: ask the questions, resuming where a save left off ----------------\n\n")
+    w("; --- setup from the helper: the host's helper lists who has joined -----------\n")
+    w("; mpc_players.txt marks those factions human and sets mpc_ready. It can only\n")
+    w("; touch persistent counters: an included file does not see the others.\n")
+    w("; As shipped it does nothing, and the questions below are asked instead.\n\n")
+    w(f"{T}include_script {PLAYERS_FILE}\n\n")
+    w(f"{T}if I_CompareCounter mpc_ready = 1\n{T}and I_CompareCounter mpc_welcomed = 0\n")
+    w(f"{T}{T}set_counter mpc_welcomed 1\n")
+    w(prompt(2, "mpc_nf", "mpc_nr", "MPC_READY_AUTO"))
+    w(f"{T}end_if\n\n")
+
+    w("; --- setup by questions, resuming where a save left off; map hidden meanwhile -\n\n")
     for n in range(len(steps)):
         w(f"{T}if I_CompareCounter mpc_ready = 0\n{T}and I_CompareCounter mpc_step = {n}\n")
+        w(hide_map(2))
         w(ask(2, n))
         w(f"{T}end_if\n\n")
 
@@ -277,7 +301,8 @@ def build_strings(names: dict[str, str], humans: list[str], asked: list[str], fi
         members = ", ".join(names[f] for f in step[2])
         lines.append(f"{{MPC_GRP_{step[1]}_TITLE}}\tMultiplayer setup: {label}")
         lines.append(
-            f"{{MPC_GRP_{step[1]}_BODY}}\tIs any of these played by a human? {members}. "
+            f"{{MPC_GRP_{step[1]}_BODY}}\tThe map stays hidden until setup is finished. "
+            f"Is any of these played by a human? {members}. "
             "Choose Yes to go through them, No to leave them all to the computer."
         )
     for f in humans:
@@ -296,6 +321,12 @@ def build_strings(names: dict[str, str], humans: list[str], asked: list[str], fi
             f"Are you playing {n}? Yes: carry on with your turn. "
             "No: you are the next player, so press End Turn to move the campaign on to your faction."
         )
+    lines.append("{MPC_READY_AUTO_TITLE}\tMultiplayer campaign ready")
+    lines.append(
+        "{MPC_READY_AUTO_BODY}\tThe human factions are the players who joined your room; the helper lists them. "
+        f"If nobody is playing {names[first]}, press End Turn now to pass to the first player. "
+        "Two players cannot command in the same battle: when you attack another player, the computer leads their army."
+    )
     lines.append("{MPC_READY_TITLE}\tMultiplayer campaign ready")
     lines.append(
         "{MPC_READY_BODY}\tThe human factions are set. If nobody is playing "
@@ -429,6 +460,7 @@ def main() -> int:
 
     (camp / "descr_strat.txt").write_bytes(strat.encode("latin-1"))
     (camp / SCRIPT_NAME).write_bytes(crlf(build_script(order, asked, args.debug_kill, args.debug_battle)))
+    (camp / PLAYERS_FILE).write_bytes(crlf(PLAYERS_DEFAULT))
 
     # Feral's interface strings are overridden per language, in data/string_overrides.
     overrides = (

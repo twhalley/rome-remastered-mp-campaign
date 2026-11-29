@@ -18,6 +18,10 @@
 #   MPC_DATA_HOME   run the game with this XDG_DATA_HOME, giving it its own
 #                   settings, mods and saves (a second "player" on one machine)
 #   MPC_GAME_ARGS   launch options (default: enable_logging verbose_script_logging)
+#   MPC_WORK        folder for this session's files (default: under XDG_RUNTIME_DIR)
+#   MPC_SOCKET      Wayland socket name; give each simultaneous session its own
+#
+# "stop" closes every running copy of the game, not only this session's.
 #
 # Useful coordinates and timings are in docs/engine-findings.md.
 # Needs: kwin_wayland, dbus-run-session, xdotool, spectacle, python3 with Pillow.
@@ -48,7 +52,7 @@ EOF
 	chmod +x "$work/inner.sh"
 	# Never add --replace here: that would take over the real desktop.
 	nohup env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- \
-		kwin_wayland --virtual --width 2560 --height 1440 --xwayland --socket mpc-virt \
+		kwin_wayland --virtual --width 2560 --height 1440 --xwayland --socket "${MPC_SOCKET:-mpc-virt}" \
 		--no-lockscreen --no-global-shortcuts --no-kactivities --exit-with-session "$work/inner.sh" \
 		> "$work/session.log" 2>&1 &
 	for _ in $(seq 1 30); do [[ -f "$env_file" ]] && break; sleep 1; done
@@ -85,7 +89,7 @@ stop)
 	rm -f "$env_file"
 	;;
 *)
-	/usr/bin/sed -n '2,24p' "$0" | /usr/bin/sed 's/^# \{0,1\}//'
+	/usr/bin/sed -n '2,28p' "$0" | /usr/bin/sed 's/^# \{0,1\}//'
 	exit 1
 	;;
 esac

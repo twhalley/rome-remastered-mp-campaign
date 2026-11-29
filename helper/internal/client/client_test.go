@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -176,11 +177,68 @@ func TestAFileStillBeingWrittenIsNotUploadedEarly(t *testing.T) {
 	}
 }
 
-func TestPlayerNotInRoomIsRefused(t *testing.T) {
+func TestLateJoinerIsRefusedOnceTheCampaignHasStarted(t *testing.T) {
+	ctx := context.Background()
 	ts, room := setup(t, "gauls", "germans")
+	gaul := newPlayer(t, ts, room.Room, "gauls")
+	if _, err := gaul.c.Baseline(ctx); err != nil {
+		t.Fatal(err)
+	}
+	gaul.write(t, gaulEnd, "turn 1")
+	gaul.settle(t) // the first turn locks the room
+
 	egypt := newPlayer(t, ts, room.Room, "egypt")
-	if _, err := egypt.c.Baseline(context.Background()); err == nil {
-		t.Fatal("a faction outside the room should be refused")
+	if _, err := egypt.c.Baseline(ctx); err == nil {
+		t.Fatal("a faction outside a started campaign should be refused")
+	}
+}
+
+func TestHostWritesThePlayersFileAsPlayersJoin(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ts, room := setup(t) // open lobby
+	modDir := t.TempDir()
+	file := filepath.Join(modDir, PlayersFileName)
+
+	host := &player{dir: t.TempDir(), pending: map[string]fileStamp{}}
+	c, err := New(Config{Relay: ts.URL, Room: room.Room, Me: "gauls", SavesDir: host.dir, PlayersFile: file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host.c = c
+	if _, err := host.c.Baseline(ctx); err != nil {
+		t.Fatal(err)
+	}
+	go host.c.Lobby(ctx, 20*time.Millisecond)
+
+	read := func() string { b, _ := os.ReadFile(file); return string(b) }
+	waitFor := func(what string, ok func(string) bool) {
+		t.Helper()
+		for i := 0; i < 200; i++ {
+			if ok(read()) {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("%s; file is:\n%s", what, read())
+	}
+
+	// Alone in the room: the file must not set anything up.
+	waitFor("no file written for the host alone", func(s string) bool { return s != "" })
+	if strings.Contains(read(), "set_counter") {
+		t.Fatalf("one player should not start a campaign:\n%s", read())
+	}
+
+	german := newPlayer(t, ts, room.Room, "germans")
+	if _, err := german.c.Baseline(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("second player not written", func(s string) bool {
+		return strings.Contains(s, "set_counter mpc_h_gauls 1\r\n") && strings.Contains(s, "set_counter mpc_h_germans 1\r\n") &&
+			strings.Contains(s, "set_counter mpc_ready 1\r\n")
+	})
+	if strings.Contains(read(), "\n\t\tset") && !strings.Contains(read(), "\r\n\t\tset") {
+		t.Fatal("the players file must use CRLF line ends")
 	}
 }
 

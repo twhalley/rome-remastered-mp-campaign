@@ -57,6 +57,10 @@ Reference material: Feral's modding repo, <https://github.com/FeralInteractive/r
 - **Two copies of the game can run at once on one machine** with the `multirun` launch option, and `XDG_DATA_HOME` gives the second copy its own settings, mods and saves. A fresh profile shows several first-run dialogs.
 - **`engage_armies` did not start a battle** when the two armies were far apart (Lucius Julius against Dumnorix of Bibrax from their starting positions); it does not march the attacker there. `console_command diplomatic_stance romans_julii gauls war` did take effect at once.
 - **Open: what the pre-battle screen offers a human attacking another human faction.** Not yet reached in testing.
+- **`include_script` is the way to pass data into a campaign.** The main script includes `mpc_players.txt` from its own folder; the host's helper rewrites that file before the campaign is started. The included file runs in place, and a file holding only comments is accepted.
+- **An included file only sees persistent counters.** `set_counter` on a counter made with `declare_counter` in the main script failed with "Counter mpc_auto doesn't exist"; counters made with `declare_persistent_counter` worked.
+- **Auto setup tested in play:** two helpers in a room, new campaign, no questions, one "campaign ready" message, then hand-overs to exactly those two factions.
+- **Three copies of the game ran at once** (one visible, two hidden sessions with their own profiles).
 - **Starting a new campaign plays an intro video** that swallows input until skipped with Escape.
 - **The game can be driven by `xdotool` on KDE Wayland** (it is an XWayland window at 0,0). Clicks need a hover pause and a held press; see the play-test notes.
 - **"Realistic Governance" was on** in the campaign options, which is why towns without a governor could not be managed by hand.

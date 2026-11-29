@@ -40,11 +40,14 @@ var AutosaveNames = map[string]string{
 }
 
 // SortHumans returns the given factions in turn order, or an error if one is
-// unknown or repeated.
+// unknown or repeated. Empty entries are ignored.
 func SortHumans(in []string) ([]string, error) {
 	want := map[string]bool{}
 	for _, f := range in {
 		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
 		if want[f] {
 			return nil, errors.New("faction listed twice: " + f)
 		}
@@ -59,9 +62,6 @@ func SortHumans(in []string) ([]string, error) {
 	}
 	for f := range want {
 		return nil, errors.New("unknown faction: " + f)
-	}
-	if len(out) < 2 {
-		return nil, errors.New("a multiplayer campaign needs at least two human factions")
 	}
 	return out, nil
 }
@@ -79,11 +79,12 @@ func NextHuman(humans []string, from string) string {
 // State is what a client learns about a room.
 type State struct {
 	Room    string    `json:"room"`
-	Humans  []string  `json:"humans"`
-	Seq     int       `json:"seq"`  // number of saves accepted so far
-	From    string    `json:"from"` // faction that uploaded the current save
-	Next    string    `json:"next"` // faction that should load it
-	Name    string    `json:"name"` // file name of the save on the uploader's machine
+	Humans  []string  `json:"humans"` // the players' factions, in turn order
+	Locked  bool      `json:"locked"` // true once the campaign has begun: no new players
+	Seq     int       `json:"seq"`    // number of saves accepted so far
+	From    string    `json:"from"`   // faction that uploaded the current save
+	Next    string    `json:"next"`   // faction that should load it
+	Name    string    `json:"name"`   // file name of the save on the uploader's machine
 	Size    int       `json:"size"`
 	SHA256  string    `json:"sha256"`
 	Updated time.Time `json:"updated"`
@@ -167,6 +168,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.create(w, r)
 	case len(parts) == 3 && r.Method == http.MethodGet:
 		s.get(w, parts[2])
+	case len(parts) == 4 && parts[3] == "join" && r.Method == http.MethodPost:
+		s.join(w, r, parts[2])
 	case len(parts) == 4 && parts[3] == "wait" && r.Method == http.MethodGet:
 		s.wait(w, r, parts[2])
 	case len(parts) == 4 && parts[3] == "save" && r.Method == http.MethodPut:
@@ -178,11 +181,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// create opens a room. With no factions given it starts as an empty lobby that
+// players join; the list of humans is whoever has joined when the first turn
+// is uploaded.
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Humans []string `json:"humans"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil && err != io.EOF {
 		fail(w, http.StatusBadRequest, "bad request body")
 		return
 	}
@@ -203,9 +209,39 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusServiceUnavailable, "the relay is full; try again later")
 		return
 	}
+	if humans == nil {
+		humans = []string{}
+	}
 	rm := &room{state: State{Room: code, Humans: humans}, changed: make(chan struct{}), touched: s.now()}
 	s.rooms[code] = rm
 	writeJSON(w, http.StatusCreated, rm.state)
+}
+
+// join adds a faction to a room that has not started. Joining again with a
+// faction already in the room is always allowed, so a helper can reconnect.
+func (s *Server) join(w http.ResponseWriter, r *http.Request, code string) {
+	faction := r.URL.Query().Get("faction")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rm := s.find(w, code)
+	if rm == nil {
+		return
+	}
+	if NextHuman(rm.state.Humans, faction) != "" {
+		writeJSON(w, http.StatusOK, rm.state)
+		return
+	}
+	if rm.state.Locked {
+		fail(w, http.StatusConflict, "the campaign has already started; that faction is not one of its players")
+		return
+	}
+	humans, err := SortHumans(append(append([]string{}, rm.state.Humans...), faction))
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	rm.state.Humans = humans
+	writeJSON(w, http.StatusOK, rm.state)
 }
 
 // find returns the room, or writes the error. Callers hold s.mu.
@@ -291,6 +327,11 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, code string) {
 		fail(w, http.StatusBadRequest, "that faction is not a human player in this room")
 		return
 	}
+	if len(rm.state.Humans) < 2 {
+		fail(w, http.StatusConflict, "nobody else has joined this room yet")
+		return
+	}
+	rm.state.Locked = true
 	rm.save = body
 	rm.state.Seq++
 	rm.state.From, rm.state.Next, rm.state.Name = from, next, name

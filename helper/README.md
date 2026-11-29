@@ -21,10 +21,10 @@ Two consequences worth knowing:
 
 ## Use
 
-The host starts a room, naming every human faction:
+The host opens a room:
 
 ```
-mpc-helper host -relay https://RELAY -humans romans_julii,gauls,germans -me gauls
+mpc-helper host -relay https://RELAY -me gauls
 ```
 
 It prints a room code. Everyone else joins with it:
@@ -33,7 +33,15 @@ It prints a room code. Everyone else joins with it:
 mpc-helper join -relay https://RELAY -room CODE -me germans
 ```
 
-Leave it running while you play. `-saves DIR` points it at a different saves folder; only the Linux default has been checked against a real install. `-autosave-regex` changes which file names count as an end-of-turn autosave, which a non-English game will need.
+The host's helper lists the players as they join and writes them into the mod (`mpc_players.txt` in the mod's campaign folder), so a new Multiplayer Campaign starts with the human factions already set and no setup questions. The list is fixed when the first turn is sent; after that only those factions can connect.
+
+Leave the helper running while you play. It remembers the room: next time, run `mpc-helper` with no arguments.
+
+Options:
+
+- `-saves DIR`: the game's saves folder. Only the Linux default has been checked against a real install.
+- `-mod-campaign-dir DIR` (host): where the mod's campaign folder is, if not in the usual local mods folder.
+- `-autosave-regex PATTERN`: which file names count as your end-of-turn autosave. A non-English game needs this.
 
 ## Running a relay
 
@@ -42,6 +50,8 @@ mpc-relay -listen 127.0.0.1:8643
 ```
 
 It speaks plain HTTP, so put it behind a proxy that adds TLS, or run it on a private network such as Tailscale and listen only on that address. It holds one save per room, in memory only: a restart forgets every room. Limits: 8 MB per save, 500 rooms, rooms dropped after 14 idle days.
+
+The helper keeps its room code in `session.json` in your user config folder, readable only by you.
 
 ## Security notes
 

@@ -48,6 +48,39 @@ type Config struct {
 	Log      func(format string, args ...any)
 	// OnMyTurn is called when a save for this player has been written to disk.
 	OnMyTurn func(st relay.State, path string)
+	// PlayersFile, if set, is kept up to date with the room's players until the
+	// campaign starts. The host sets it to the mod's players file so that a new
+	// campaign begins with the human factions already chosen.
+	PlayersFile string
+}
+
+// PlayersFileName is the script fragment the mod includes at campaign start.
+const PlayersFileName = "mpc_players.txt"
+
+// PlayersScript returns the fragment that marks the given factions as human.
+// It only acts on a campaign that has not been set up yet.
+func PlayersScript(humans []string) string {
+	var b strings.Builder
+	b.WriteString("; Written by mpc-helper: the human factions for the next new Multiplayer Campaign.\r\n")
+	if len(humans) < 2 {
+		b.WriteString("; Fewer than two players have joined, so the game will ask instead.\r\n")
+		return b.String()
+	}
+	b.WriteString("\tif I_CompareCounter mpc_ready = 0\r\n")
+	for _, f := range humans {
+		b.WriteString("\t\tset_counter mpc_h_" + f + " 1\r\n")
+	}
+	// Only persistent counters: the game does not let an included file see the others.
+	b.WriteString("\t\tset_counter mpc_ready 1\r\n\tend_if\r\n")
+	return b.String()
+}
+
+func writePlayersFile(path string, humans []string) error {
+	tmp := path + ".part"
+	if err := os.WriteFile(tmp, []byte(PlayersScript(humans)), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 // Client syncs one saves folder with one room.
@@ -131,20 +164,50 @@ func (c *Client) State(ctx context.Context) (relay.State, error) {
 	return doState(c.cfg.HTTP, req)
 }
 
-// Baseline records the autosaves already in the folder so that old ones are
-// not uploaded, and checks that this player belongs to the room.
+// Join registers this player's faction with the room. It is refused only if
+// the campaign has already started without that faction.
+func (c *Client) Join(ctx context.Context) (relay.State, error) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.roomURL("/join?faction="+url.QueryEscape(c.cfg.Me)), nil)
+	return doState(c.cfg.HTTP, req)
+}
+
+// Baseline joins the room and records the autosaves already in the folder so
+// that old ones are not uploaded.
 func (c *Client) Baseline(ctx context.Context) (relay.State, error) {
-	st, err := c.State(ctx)
+	st, err := c.Join(ctx)
 	if err != nil {
 		return st, err
-	}
-	if relay.NextHuman(st.Humans, c.cfg.Me) == "" {
-		return st, fmt.Errorf("%s is not a human faction in this room (%s)", c.cfg.Me, strings.Join(st.Humans, ", "))
 	}
 	for name, stamp := range c.scan() {
 		c.seen[name] = stamp
 	}
 	return st, nil
+}
+
+// Lobby keeps the players file in step with the room until the campaign
+// starts. It returns when the room locks or the context ends.
+func (c *Client) Lobby(ctx context.Context, every time.Duration) {
+	last := "\x00"
+	for ctx.Err() == nil {
+		st, err := c.State(ctx)
+		if err == nil {
+			if now := strings.Join(st.Humans, ", "); now != last {
+				last = now
+				if err := writePlayersFile(c.cfg.PlayersFile, st.Humans); err != nil {
+					c.cfg.Log("could not write %s: %v", c.cfg.PlayersFile, err)
+				} else {
+					c.cfg.Log("players in the room: %s", now)
+				}
+			}
+			if st.Locked {
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(every):
+		}
+	}
 }
 
 func (c *Client) scan() map[string]fileStamp {
@@ -304,6 +367,10 @@ func (c *Client) Run(ctx context.Context) error {
 	// A save may already be waiting for this player.
 	if err := c.Handle(ctx, st); err != nil {
 		c.cfg.Log("error: %v", err)
+	}
+
+	if c.cfg.PlayersFile != "" {
+		go c.Lobby(ctx, 2*time.Second)
 	}
 
 	errs := make(chan error, 1)
