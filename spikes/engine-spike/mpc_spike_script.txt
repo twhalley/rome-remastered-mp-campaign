@@ -3,9 +3,9 @@ script
 ; Engine spike for the multiplayer campaign mod. Not the real mod.
 ; Two human factions are fixed: the Julii and Gaul. Start the campaign as the Julii.
 ;
-; Layout rule learned the hard way: message_prompt fails to parse inside a
-; monitor_event block. Monitors only set counters; the loop at the bottom
-; shows the prompts.
+; Monitors only set counters; the loop at the bottom shows the prompts.
+; disable_entire_ui is not used: it blocks the alert itself (the player cannot
+; open it to answer) while units and buildings on the map stay clickable.
 
 	declare_persistent_counter mpc_started
 	declare_counter mpc_flag
@@ -80,7 +80,6 @@ script
 		end_if
 
 		if I_CompareCounter mpc_ask_gauls = 1
-			disable_entire_ui
 			message_prompt
 			{
 				flag_counter mpc_flag
@@ -95,7 +94,6 @@ script
 		end_if
 
 		if I_CompareCounter mpc_ask_julii = 1
-			disable_entire_ui
 			message_prompt
 			{
 				flag_counter mpc_flag
