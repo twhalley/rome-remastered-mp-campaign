@@ -1,25 +1,44 @@
 # Rome Remastered multiplayer campaign
 
-A multiplayer campaign mod for Total War: ROME REMASTERED.
+A multiplayer campaign mod for Total War: ROME REMASTERED. Several human players share one Imperial Campaign and take their turns in order; the game hands control to each of them in turn.
 
-Status: empty repo. Scope and approach are not decided yet.
+Status: the mod works on Linux in testing (patch 2.0.5). It has not been played by real players yet and is not on the Steam Workshop. The helper program that passes saves between players' machines does not exist yet.
 
-## What already exists (searched 29/11/2026)
+## What it does
 
-- **No official co-op campaign.** Feral said at launch that it would not be supported.
-- **Hotseat mods exist.** Players take turns on one PC, or pass the save file to each other by hand:
-  - TWRR Vanilla Modpack (Steam Workshop, id 2720073057), which includes Eco_Gatg's Online-Hotseat mode. Hotseat updates date from early 2022.
-  - Hotseat Mod on Nexus Mods.
-  - Feral's own modding repo on GitHub has a hotseat faction selector example.
-- **No real-time battles between players** in any of the hotseat mods.
-- **No true networked campaign mod** was found, on GitHub or elsewhere.
+- At the start of a new campaign it asks, faction by faction, which ones are played by a human. Any number can be, up to all 19 playable factions.
+- When a player ends their turn, control passes to the next human faction in turn order. Computer factions in between take their turns as normal.
+- Each player gets a "your turn" message. End Turn stays blocked until it is answered.
+- Saving and loading work at any point. After a load, a message says whose turn it is.
 
-## The gap
+## Limits you should know about
 
-Nothing found gives a campaign where players connect online and the game handles the turn hand-off for them, and nothing lets two human players fight a campaign battle against each other.
+- **Taxes are set by the game.** Every hand-over puts the incoming faction's towns on automatic tax. Building and recruitment stay under the player's control. The engine offers no way to prevent or undo this.
+- **Messages do not open by themselves.** They arrive in the alerts list; pressing End Turn, or clicking the alert, opens the message with its Yes and No buttons.
+- **Battles between players are not playable.** Auto-resolve them. The computer fights a defending player's battles.
+- **Start the campaign as the Julii.** If nobody plays the Julii, press End Turn once after setup to pass to the first player.
+- **Players pass the save by hand** for now (`VFS/Local/Rome/saves` in the game's user folder).
+- **Untested:** a human faction being destroyed, Senate missions for several Roman players, Windows and macOS, and campaigns longer than a few turns.
 
-## Open questions
+## Build and install
 
-- Target: automated save sync on top of hotseat, or real netcode in the engine?
-- Player-versus-player battles: resolve through the game's existing multiplayer battle mode, or auto-resolve only?
-- Platforms: the game runs on Windows, macOS and Linux with cross-platform multiplayer battles.
+The mod is generated from your own game install, so no game files are stored here.
+
+```
+tools/build_mod.py
+```
+
+This writes the mod to the game's local mods folder (`Mods/My Mods/mp-campaign`). Enable "Multiplayer Campaign" in the launcher's Mod Manager, then start a new Imperial Campaign as the Julii.
+
+On Linux the build also creates a lower-case `my mods` link next to `My Mods`. Without it the game lists the mod as active but ignores its files.
+
+## Repository layout
+
+- `tools/build_mod.py`: generates the mod.
+- `tools/offscreen/game.sh`: runs and drives the game in an invisible session, for testing without taking over the desktop.
+- `docs/engine-findings.md`: what the engine does and does not allow, each item tested in play.
+- `spikes/`, `tools/build-spike.sh`: the small test mod used to find those answers.
+
+## Prior art
+
+Existing hotseat mods (the TWRR Vanilla Modpack's Online-Hotseat mode, the Hotseat Mod on Nexus, Feral's own example) switch control the same way and leave players to pass saves by hand. None was found that lets two humans fight a campaign battle, or that passes the save automatically.

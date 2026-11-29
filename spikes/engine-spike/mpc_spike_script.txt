@@ -45,15 +45,14 @@ script
 		set_counter mpc_started 1
 	end_if
 
-; --- hand control to the next human faction ---------------------------------
-; The Brutii move straight after the Julii, and Germania straight after Gaul,
-; so their turn start is the moment the previous human has finished.
+; Control passes when the previous human ends their turn. Taking it at the
+; faction's own turn start is too late: the game locks up in the AI-turn display.
 
-	monitor_event FactionTurnStart FactionType romans_brutii
+	monitor_event FactionTurnEnd FactionType romans_julii
 		console_command control gauls
 	end_monitor
 
-	monitor_event FactionTurnStart FactionType germans
+	monitor_event FactionTurnEnd FactionType gauls
 		console_command control romans_julii
 	end_monitor
 
