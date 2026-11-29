@@ -14,6 +14,11 @@
 #   game.sh type TEXT          type text
 #   game.sh stop               close the game and the session
 #
+# Environment:
+#   MPC_DATA_HOME   run the game with this XDG_DATA_HOME, giving it its own
+#                   settings, mods and saves (a second "player" on one machine)
+#   MPC_GAME_ARGS   launch options (default: enable_logging verbose_script_logging)
+#
 # Useful coordinates and timings are in docs/engine-findings.md.
 # Needs: kwin_wayland, dbus-run-session, xdotool, spectacle, python3 with Pillow.
 set -euo pipefail
@@ -37,7 +42,8 @@ start)
 cd "$install" || exit 1
 # STEAM_RUNTIME=0 stops the launcher script handing off to steam://rungameid.
 export STEAM_RUNTIME=0
-exec "./Total War ROME REMASTERED.sh" enable_logging verbose_script_logging
+${MPC_DATA_HOME:+export XDG_DATA_HOME="$MPC_DATA_HOME"}
+exec "./Total War ROME REMASTERED.sh" ${MPC_GAME_ARGS:-enable_logging verbose_script_logging}
 EOF
 	chmod +x "$work/inner.sh"
 	# Never add --replace here: that would take over the real desktop.
@@ -79,7 +85,7 @@ stop)
 	rm -f "$env_file"
 	;;
 *)
-	/usr/bin/sed -n '2,19p' "$0" | /usr/bin/sed 's/^# \{0,1\}//'
+	/usr/bin/sed -n '2,24p' "$0" | /usr/bin/sed 's/^# \{0,1\}//'
 	exit 1
 	;;
 esac

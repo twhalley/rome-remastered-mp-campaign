@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Build the multiplayer campaign mod from the local game install.
 
-The mod overrides two game files (descr_strat.txt and expanded_bi.txt). They are
+The mod turns the Imperial Campaign into the Multiplayer Campaign (or, with
+--separate-campaign, adds it beside the original). The game files it needs are
 read from the install and patched here, so no game data is stored in the repository.
 
 Usage:
@@ -31,7 +32,13 @@ HOME = Path.home()
 DEFAULT_INSTALL = HOME / ".local/share/Steam/steamapps/common/Total War ROME REMASTERED"
 DEFAULT_USERDATA = HOME / ".local/share/feral-interactive/Total War ROME REMASTERED"
 
-CAMPAIGN = "world/maps/campaign/imperial_campaign"
+SOURCE_CAMPAIGN = "world/maps/campaign/imperial_campaign"
+SOURCE_TERRAIN = "terrain/campaign/imperial_campaign"
+# With --separate-campaign the mod adds its own campaign under this name and
+# leaves the Imperial Campaign alone. Otherwise it takes the Imperial Campaign
+# over and relabels its menu button.
+SEPARATE_NAME = "mp_campaign"
+LANGUAGES = ["en", "de", "es", "fr", "it", "ru", "zh_cn"]
 SCRIPT_NAME = "mpc_campaign_script.txt"
 MOD_FOLDER = "mp-campaign"
 NOT_PLAYABLE = {"romans_senate", "slave"}
@@ -301,13 +308,22 @@ def main() -> int:
     ap.add_argument("--userdata", type=Path, default=Path(os.environ.get("ROME_USERDATA", DEFAULT_USERDATA)))
     ap.add_argument("--out", type=Path, help="output folder (default: the local mods folder)")
     ap.add_argument("--factions", help="comma-separated factions to ask about (testing only)")
+    ap.add_argument(
+        "--separate-campaign",
+        action="store_true",
+        help="add Multiplayer Campaign beside the Imperial Campaign instead of replacing it (about 220 MB)",
+    )
     ap.add_argument("--debug-kill", metavar="FACTION", help="destroy this faction at the next round start (testing only)")
     args = ap.parse_args()
 
     data = args.install / "share/data/data"
+    src_campaign = data / SOURCE_CAMPAIGN
     src = {
-        "strat": data / CAMPAIGN / "descr_strat.txt",
+        "strat": src_campaign / "descr_strat.txt",
         "bi": data / "text/expanded_bi.txt",
+        "campaigns": data / "descr_campaigns.txt",
+        "descriptions": data / "text/campaign_descriptions.txt",
+        "regions": data / "text/imperial_campaign_regions_and_settlement_names.txt",
     }
     for p in src.values():
         if not p.is_file():
@@ -327,15 +343,26 @@ def main() -> int:
     bi = read_utf16(src["bi"])
     names = faction_names(bi, humans)
 
+    separate = args.separate_campaign
+    campaign_name = SEPARATE_NAME if separate else "imperial_campaign"
+
     mods = args.userdata / "Mods"
     out = args.out or (mods / "My Mods" / MOD_FOLDER)
     if out.exists():
         shutil.rmtree(out)
-    (out / "data" / CAMPAIGN).mkdir(parents=True)
+    camp = out / "data/world/maps/campaign" / campaign_name
+    camp.mkdir(parents=True)
     (out / "data/text").mkdir(parents=True)
+    (out / "data/string_overrides").mkdir(parents=True)
 
-    # descr_strat.txt: every faction playable, our script attached as a background script.
-    playable = "playable\r\n" + "".join(f"\t{f}\r\n" for f in humans) + "end\r\nunlockable\r\nend\r\n"
+    # descr_strat.txt: the host always starts as the first faction in turn
+    # order, and the script is attached as a background script.
+    first = order[0]
+    playable = (
+        f"playable\r\n\t{first}\r\nend\r\nunlockable\r\n"
+        + "".join(f"\t{f}\r\n" for f in humans if f != first)
+        + "end\r\n"
+    )
     strat, n = re.subn(r"playable\r?\n.*?end\r?\nunlockable\r?\n.*?end\r?\n", lambda _: playable, strat, count=1, flags=re.S)
     if n != 1:
         print("Could not rewrite the playable list in descr_strat.txt", file=sys.stderr)
@@ -344,15 +371,67 @@ def main() -> int:
     if n != 1:
         print("Could not attach the script in descr_strat.txt", file=sys.stderr)
         return 1
-    (out / "data" / CAMPAIGN / "descr_strat.txt").write_bytes(strat.encode("latin-1"))
 
-    (out / "data" / CAMPAIGN / SCRIPT_NAME).write_bytes(crlf(build_script(order, asked, args.debug_kill)))
+    if separate:
+        # A campaign of its own needs every file the game looks up by campaign
+        # name: the campaign folder with its artwork, the terrain folder, the
+        # faction blurbs and the region names. Leaving the artwork out starts
+        # fine but leaving the terrain out crashes on load. About 220 MB.
+        for f in sorted(src_campaign.iterdir()):
+            if f.is_file():
+                shutil.copyfile(f, camp / f.name)
+        shutil.copytree(data / SOURCE_TERRAIN, out / "data/terrain/campaign" / campaign_name)
+        strat, n = re.subn(r"^(campaign\s+)imperial_campaign", lambda m: m.group(1) + campaign_name, strat, count=1, flags=re.M)
+        if n != 1:
+            print("Could not rename the campaign in descr_strat.txt", file=sys.stderr)
+            return 1
+
+        campaigns = src["campaigns"].read_bytes().decode("latin-1").replace("\r\n", "\n")
+        entry = (
+            "\t{\n"
+            '\t\t"menu": "UI_MPC_CAMPAIGN_MENU",\n'
+            '\t\t"title": "UI_MPC_CAMPAIGN",\n'
+            f'\t\t"folder": "{campaign_name}",\n\n'
+            '\t\t"features":\n\t\t{\n'
+            '\t\t\t"loyalty":  false,\n\t\t\t"religion": false,\n\n\t\t\t"rebel merchants": true,\n'
+            "\t\t},\n\t},\n"
+        )
+        close = campaigns.rfind("],")
+        if close < 0:
+            print("Could not find the end of the campaign list in descr_campaigns.txt", file=sys.stderr)
+            return 1
+        campaigns = campaigns[:close] + entry + campaigns[close:]
+        (out / "data/descr_campaigns.txt").write_bytes(campaigns.replace("\n", "\r\n").encode("latin-1"))
+
+        descriptions = read_utf16(src["descriptions"])
+        ours = [
+            line.replace("{IMPERIAL_CAMPAIGN_", "{" + campaign_name.upper() + "_", 1)
+            for line in descriptions.replace("\r\n", "\n").split("\n")
+            if line.startswith("{IMPERIAL_CAMPAIGN_")
+        ]
+        write_utf16(out / "data/text/campaign_descriptions.txt", descriptions.rstrip() + "\n\n" + "\n".join(ours) + "\n")
+        shutil.copyfile(src["regions"], out / "data/text" / f"{campaign_name}_regions_and_settlement_names.txt")
+        menu_key, title_key = "UI_MPC_CAMPAIGN_MENU", "UI_MPC_CAMPAIGN"
+    else:
+        # The Imperial Campaign's own menu button and panel title.
+        menu_key, title_key = "UI_FERAL_LP_CAMPAIGN", "UI_FERAL_CAMPAIGN"
+
+    (camp / "descr_strat.txt").write_bytes(strat.encode("latin-1"))
+    (camp / SCRIPT_NAME).write_bytes(crlf(build_script(order, asked, args.debug_kill)))
+
+    # Feral's interface strings are overridden per language, in data/string_overrides.
+    overrides = (
+        f'"Rome.InGame.{menu_key}" = "Multiplayer Campaign";\r\n'
+        f'"Rome.InGame.{title_key}" = "MULTIPLAYER CAMPAIGN";\r\n'
+    )
+    for lang in LANGUAGES:
+        (out / "data/string_overrides" / f"{lang}.strings").write_bytes(overrides.encode("utf-8"))
 
     write_utf16(out / "data/text/expanded_bi.txt", bi.rstrip() + "\n\n" + build_strings(names, humans, asked, order[0]))
 
     modinfo = {
-        "Description": "Multiplayer campaign for the Imperial Campaign. Players take turns; "
-        "the game hands control to each human faction in turn order.",
+        "Description": "Multiplayer Campaign, started from the New Game menu. Players take turns on the "
+        "Imperial Campaign map; the game hands control to each human faction in turn order.",
         "Mod Name": "Multiplayer Campaign",
         "Preview Image": "",
         "Supports Alex": False,

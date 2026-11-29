@@ -16,7 +16,8 @@ Status: the mod works on Linux in testing (patch 2.0.5). It has not been played 
 - **Taxes are set by the game.** Every hand-over puts the incoming faction's towns on automatic tax. Building and recruitment stay under the player's control. The engine offers no way to prevent or undo this.
 - **Messages do not open by themselves.** They arrive in the alerts list; pressing End Turn, or clicking the alert, opens the message with its Yes and No buttons.
 - **Battles between players are not playable.** Auto-resolve them. The computer fights a defending player's battles.
-- **Start the campaign as the Julii.** If nobody plays the Julii, press End Turn once after setup to pass to the first player.
+- **The host always starts as the Julii**, the only faction offered on the campaign screen; who actually plays what is chosen in the setup messages. If nobody plays the Julii, press End Turn once after setup to pass to the first player.
+- **With the mod on, the single-player Imperial Campaign is replaced.** Its menu button reads "Multiplayer Campaign". Turn the mod off to play alone, or build with `--separate-campaign` to keep both (see below).
 - **Passing the save:** by hand (`VFS/Local/Rome/saves` in the game's user folder), or automatically with the helper in `helper/`.
 - **Diplomacy offers interrupt.** When a computer faction makes an offer to a human faction between turns, the game stops and waits for an answer on whichever machine is running those turns.
 - **The hidden map is a courtesy, not a lock.** The minimap and the unit and settlement lists still show something.
@@ -30,7 +31,9 @@ The mod is generated from your own game install, so no game files are stored her
 tools/build_mod.py
 ```
 
-This writes the mod to the game's local mods folder (`Mods/My Mods/mp-campaign`). Enable "Multiplayer Campaign" in the launcher's Mod Manager, then start a new Imperial Campaign as the Julii.
+This writes the mod to the game's local mods folder (`Mods/My Mods/mp-campaign`). Enable "Multiplayer Campaign" in the launcher's Mod Manager, then choose New Game and Multiplayer Campaign.
+
+`tools/build_mod.py --separate-campaign` instead adds Multiplayer Campaign as its own entry beside the Imperial Campaign. The game looks up maps and terrain by campaign name, so this copies about 220 MB of them into the mod. Its menu entry and campaign screen were checked; a full start with the terrain included has not been run.
 
 On Linux the build also creates a lower-case `my mods` link next to `My Mods`. Without it the game lists the mod as active but ignores its files.
 

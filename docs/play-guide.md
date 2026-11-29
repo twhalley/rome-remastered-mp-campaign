@@ -23,7 +23,7 @@ In the game's launcher, open the Mod Manager and tick "Multiplayer Campaign". Le
    mpc-helper host -relay http://RELAY:8643 -humans romans_brutii,gauls,germans -me gauls
    ```
    It prints a room code. Send it to the other players.
-3. Start a new Imperial Campaign **as the Julii**, whoever you are playing.
+3. In the game choose **New Game**, then **Multiplayer Campaign**, and start it. The Julii are the only choice on that screen whoever you are playing; the real choice of factions comes next.
 4. Answer the setup messages (press End Turn to open each one). They ask about groups of factions first, then the factions in each group you said Yes to.
 5. If nobody plays the Julii, press End Turn once more. The game moves on to the first human faction.
 
