@@ -7,12 +7,28 @@ script
 ;  - No long-running while loop: while one runs, every save fails ("Save failed")
 ;    and the game writes no autosaves. The script must run to end_script and
 ;    leave only monitors behind.
+;  - The script is attached without "once_only" so it restarts on every load.
 ;  - disable_entire_ui is not used: it blocks the alert itself while units and
 ;    buildings on the map stay clickable.
 
 	declare_persistent_counter mpc_started
 	declare_counter mpc_flag
 	declare_counter mpc_result
+
+; The game starts this script again every time a save is loaded, so a set
+; persistent counter here means "this campaign was just reloaded".
+	if I_CompareCounter mpc_started = 1
+		message_prompt
+		{
+			flag_counter mpc_flag
+			result_counter mpc_result
+
+			title MPC_RELOAD_TITLE
+			body MPC_RELOAD_BODY
+
+			image adoption
+		}
+	end_if
 
 ; First start of a new campaign: confirm to the player that the mod is running.
 	if I_CompareCounter mpc_started = 0
@@ -66,21 +82,6 @@ script
 
 			title MPC_HANDOFF_JULII_TITLE
 			body MPC_HANDOFF_BODY
-
-			image adoption
-		}
-	end_monitor
-
-; --- reload detection -------------------------------------------------------
-
-	monitor_event GameReloaded TrueCondition
-		message_prompt
-		{
-			flag_counter mpc_flag
-			result_counter mpc_result
-
-			title MPC_RELOAD_TITLE
-			body MPC_RELOAD_BODY
 
 			image adoption
 		}

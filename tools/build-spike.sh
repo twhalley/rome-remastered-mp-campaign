@@ -26,10 +26,13 @@ rm -rf "$out"
 mkdir -p "$out/data/$campaign" "$out/data/text"
 
 # descr_strat.txt: swap the vanilla script attachment for ours.
+# No ", once_only": a once_only script runs when the campaign is created and is
+# gone after any save is loaded. Without it the game treats the file as a
+# background script and starts it again on every load.
 strat_out="$out/data/$campaign/descr_strat.txt"
-/usr/bin/sed 's/^tutorial\.txt, once_only/'"$script_name"', once_only/' \
+/usr/bin/sed 's/^tutorial\.txt, once_only/'"$script_name"'/' \
 	"$game_data/$campaign/descr_strat.txt" > "$strat_out"
-/usr/bin/grep -q "^$script_name, once_only" "$strat_out" \
+/usr/bin/grep -q "^$script_name" "$strat_out" \
 	|| { echo "Could not attach the script in descr_strat.txt" >&2; exit 1; }
 
 # The script must have CRLF line ends, like the game's own scripts. With LF only,
