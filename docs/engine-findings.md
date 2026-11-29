@@ -48,6 +48,9 @@ Reference material: Feral's modding repo, <https://github.com/FeralInteractive/r
 - **Diplomacy offers from computer factions open a modal dialog** addressed to the faction currently in control, and the turn sequence waits for it.
 - **The engine does have real pop-ups** (Senate mission, faction destroyed), but scripts have no command that raises one.
 - **Text files are read at game start, scripts at campaign start or load.** A changed `expanded_bi.txt` needs a restart; a changed script only needs a load.
+- **A twelve-round run with three Roman players held up.** Julii, Brutii and Scipii human, driven by a click loop to 266 BC: 28 end-of-turn autosaves in the right order, 57 control switches, no script errors, Senate office and mission messages still arriving.
+- **The camera can hide the map.** `snap_strat_camera 3,80` then `inhibit_camera_input true` parks the view at the western map edge; keyboard panning and edge scrolling then do nothing. `inhibit_camera_input false` plus `go_to_capital` restores it. Both are safe in top-level code during a load. The minimap still highlights the faction's regions.
+- **Grouped setup works.** A group question answered No jumps past that group's factions; answered Yes it walks through them. Tested both ways.
 - **Starting a new campaign plays an intro video** that swallows input until skipped with Escape.
 - **The game can be driven by `xdotool` on KDE Wayland** (it is an XWayland window at 0,0). Clicks need a hover pause and a held press; see the play-test notes.
 - **"Realistic Governance" was on** in the campaign options, which is why towns without a governor could not be managed by hand.

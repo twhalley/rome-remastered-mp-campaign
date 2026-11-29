@@ -16,7 +16,7 @@ Status: tested with unit tests and by passing a real save between two folders on
 
 Two consequences worth knowing:
 
-- The next player briefly sees the previous player's map, because the save is taken at the end of that player's turn.
+- The save is taken at the end of the previous player's turn, so the next player loads into that player's position. The mod hides the map there until the campaign has moved on to their own faction.
 - After pressing End Turn, the previous player's own game carries on into the next player's turn. They should quit to the menu at that point.
 
 ## Use
@@ -41,7 +41,7 @@ Leave it running while you play. `-saves DIR` points it at a different saves fol
 mpc-relay -listen 127.0.0.1:8643
 ```
 
-It speaks plain HTTP, so put it behind a proxy that adds TLS. It holds one save per room, in memory only: a restart forgets every room. Limits: 8 MB per save, 500 rooms, rooms dropped after 14 idle days.
+It speaks plain HTTP, so put it behind a proxy that adds TLS, or run it on a private network such as Tailscale and listen only on that address. It holds one save per room, in memory only: a restart forgets every room. Limits: 8 MB per save, 500 rooms, rooms dropped after 14 idle days.
 
 ## Security notes
 

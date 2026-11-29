@@ -6,10 +6,10 @@ Status: the mod works on Linux in testing (patch 2.0.5). It has not been played 
 
 ## What it does
 
-- At the start of a new campaign it asks, faction by faction, which ones are played by a human. Any number can be, up to all 19 playable factions.
+- At the start of a new campaign it asks which factions are played by a human: first by group (Roman houses, Greek and Successor states, barbarian peoples, Africa and the East), then faction by faction inside the groups you said Yes to. Any number can be human, up to all 19 playable factions.
 - When a player ends their turn, control passes to the next human faction in turn order. Computer factions in between take their turns as normal.
-- Each player gets a "your turn" message. End Turn stays blocked until it is answered.
-- Saving and loading work at any point. After a load, a message says whose turn it is.
+- Each player gets a "your turn" message. End Turn stays blocked until it is answered, and the map is hidden (camera parked at the map's edge and locked) until then.
+- Saving and loading work at any point. After a load the map is hidden and a message asks whether you are the player whose turn it was; a different player answers No and presses End Turn to move the campaign on.
 
 ## Limits you should know about
 
@@ -19,6 +19,7 @@ Status: the mod works on Linux in testing (patch 2.0.5). It has not been played 
 - **Start the campaign as the Julii.** If nobody plays the Julii, press End Turn once after setup to pass to the first player.
 - **Passing the save:** by hand (`VFS/Local/Rome/saves` in the game's user folder), or automatically with the helper in `helper/`.
 - **Diplomacy offers interrupt.** When a computer faction makes an offer to a human faction between turns, the game stops and waits for an answer on whichever machine is running those turns.
+- **The hidden map is a courtesy, not a lock.** The minimap and the unit and settlement lists still show something.
 - **Untested:** Windows and macOS, and real players on separate machines.
 
 ## Build and install
@@ -38,6 +39,7 @@ On Linux the build also creates a lower-case `my mods` link next to `My Mods`. W
 - `tools/build_mod.py`: generates the mod.
 - `helper/`: the save helper and relay (Go).
 - `tools/offscreen/game.sh`: runs and drives the game in an invisible session, for testing without taking over the desktop.
+- `docs/play-guide.md`: how to set up and play a session.
 - `docs/engine-findings.md`: what the engine does and does not allow, each item tested in play.
 - `spikes/`, `tools/build-spike.sh`: the small test mod used to find those answers.
 
