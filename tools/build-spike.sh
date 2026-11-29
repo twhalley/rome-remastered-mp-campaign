@@ -32,7 +32,10 @@ strat_out="$out/data/$campaign/descr_strat.txt"
 /usr/bin/grep -q "^$script_name, once_only" "$strat_out" \
 	|| { echo "Could not attach the script in descr_strat.txt" >&2; exit 1; }
 
-cp "$spike/$script_name" "$out/data/$campaign/$script_name"
+# The script must have CRLF line ends, like the game's own scripts. With LF only,
+# the parser silently drops some lines (seen on 2.0.5: the line after a command
+# such as disable_entire_ui or script_log vanished, breaking message_prompt).
+/usr/bin/sed 's/\r$//; s/$/\r/' "$spike/$script_name" > "$out/data/$campaign/$script_name"
 
 # expanded_bi.txt: UTF-16LE with a BOM and CRLF line ends. Append our strings.
 {
@@ -42,6 +45,20 @@ cp "$spike/$script_name" "$out/data/$campaign/$script_name"
 } | iconv -f UTF-8 -t UTF-16LE | { printf '\xff\xfe'; cat; } > "$out/data/text/expanded_bi.txt"
 
 cp "$spike/modinfo.json" "$out/modinfo.json"
+
+# filelist.json: the manifest. The game ignores a mod's files unless they are listed here.
+# All three files are on the game's checksum blacklist, so they carry no checksum.
+# This matches what the launcher's own "regenerate manifest" writes on patch 2.0.5.
+{
+	printf '[\n'
+	first=1
+	while IFS= read -r f; do
+		[[ $first -eq 1 ]] || printf ',\n'
+		first=0
+		printf '\t{\n\t\t"filename": "%s",\n\t\t"checksum": "Blacklisted"\n\t}' "${f//\//\\/}"
+	done < <(cd "$out" && /usr/bin/find data -type f | LC_ALL=C sort)
+	printf '\n]'
+} > "$out/filelist.json"
 
 echo "Built: $out"
 echo "Enable \"MPC Engine Spike\" in the launcher's Mod Manager and regenerate its manifest."

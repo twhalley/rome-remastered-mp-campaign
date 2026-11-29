@@ -3,94 +3,126 @@ script
 ; Engine spike for the multiplayer campaign mod. Not the real mod.
 ; Two human factions are fixed: the Julii and Gaul. Start the campaign as the Julii.
 ;
-; It answers these questions from docs/engine-findings.md:
-;   5. where script_log lines land
-;   6. whether GameReloaded fires, and whether the game can be saved while the UI is locked
-;   4. what "control" does to the faction that is handed over
-;
-; Every log line starts with MPC| so the helper can find it later.
+; Layout rule learned the hard way: message_prompt fails to parse inside a
+; monitor_event block. Monitors only set counters; the loop at the bottom
+; shows the prompts.
 
 	declare_persistent_counter mpc_started
-	declare_counter mpc_prompt_flag
-	declare_counter mpc_prompt_result
+	declare_counter mpc_flag
+	declare_counter mpc_result
+	declare_counter mpc_ask_gauls
+	declare_counter mpc_ask_julii
+	declare_counter mpc_ask_reload
+	declare_counter mpc_ask_loaded
+	declare_counter mpc_forever
+	declare_counter mpc_dummy
 
+	script_log MPC|script_running
+	set_counter mpc_dummy 0
+
+; First start of a new campaign: confirm to the player that the mod is running.
 	if I_CompareCounter mpc_started = 0
-		script_log MPC|campaign_start
+		set_counter mpc_ask_loaded 1
 		set_counter mpc_started 1
 	end_if
-
-	if I_CompareCounter mpc_started = 1
-		script_log MPC|script_running
-	end_if
-
-; --- reload detection -------------------------------------------------------
-
-	monitor_event GameReloaded TrueCondition
-		script_log MPC|reloaded
-	end_monitor
 
 ; --- hand control to the next human faction ---------------------------------
 ; The Brutii move straight after the Julii, and Germania straight after Gaul,
 ; so their turn start is the moment the previous human has finished.
 
 	monitor_event FactionTurnStart FactionType romans_brutii
-		script_log MPC|control_to|gauls
 		console_command control gauls
 	end_monitor
 
 	monitor_event FactionTurnStart FactionType germans
-		script_log MPC|control_to|romans_julii
 		console_command control romans_julii
 	end_monitor
 
-; --- lock the map at the start of each human turn ---------------------------
+; --- flag the start of each human turn --------------------------------------
 
 	monitor_event FactionTurnStart FactionType gauls
-		script_log MPC|turn_start|gauls
 		console_command go_to_capital gauls
-		disable_entire_ui
-		message_prompt
-		{
-			flag_counter mpc_prompt_flag
-			result_counter mpc_prompt_result
-
-			title MPC_HANDOFF_GAULS_TITLE
-			body MPC_HANDOFF_BODY
-
-			image adoption
-		}
+		set_counter mpc_ask_gauls 1
 	end_monitor
 
 	monitor_event FactionTurnStart FactionType romans_julii
-		script_log MPC|turn_start|romans_julii
 		console_command go_to_capital romans_julii
-		disable_entire_ui
-		message_prompt
-		{
-			flag_counter mpc_prompt_flag
-			result_counter mpc_prompt_result
-
-			title MPC_HANDOFF_JULII_TITLE
-			body MPC_HANDOFF_BODY
-
-			image adoption
-		}
+		set_counter mpc_ask_julii 1
 	end_monitor
 
-	monitor_event ScriptPromptCallback I_CompareCounter mpc_prompt_flag == 1
+	monitor_event GameReloaded TrueCondition
+		set_counter mpc_ask_reload 1
+	end_monitor
+
+; --- unlock the map when a prompt is answered -------------------------------
+
+	monitor_event ScriptPromptCallback I_CompareCounter mpc_flag == 1
 		enable_entire_ui
-		script_log MPC|unlocked
-		set_counter mpc_prompt_flag 0
+		set_counter mpc_flag 0
 	end_monitor
 
-; --- turn end markers ---------------------------------------------------------
+; --- prompt loop --------------------------------------------------------------
 
-	monitor_event FactionTurnEnd FactionType gauls
-		script_log MPC|turn_end|gauls
-	end_monitor
+	while I_CompareCounter mpc_forever = 0
 
-	monitor_event FactionTurnEnd FactionType romans_julii
-		script_log MPC|turn_end|romans_julii
-	end_monitor
+		if I_CompareCounter mpc_ask_loaded = 1
+			message_prompt
+			{
+				flag_counter mpc_flag
+				result_counter mpc_result
+
+				title MPC_LOADED_TITLE
+				body MPC_LOADED_BODY
+
+				image adoption
+			}
+			set_counter mpc_ask_loaded 0
+		end_if
+
+		if I_CompareCounter mpc_ask_gauls = 1
+			disable_entire_ui
+			message_prompt
+			{
+				flag_counter mpc_flag
+				result_counter mpc_result
+
+				title MPC_HANDOFF_GAULS_TITLE
+				body MPC_HANDOFF_BODY
+
+				image adoption
+			}
+			set_counter mpc_ask_gauls 0
+		end_if
+
+		if I_CompareCounter mpc_ask_julii = 1
+			disable_entire_ui
+			message_prompt
+			{
+				flag_counter mpc_flag
+				result_counter mpc_result
+
+				title MPC_HANDOFF_JULII_TITLE
+				body MPC_HANDOFF_BODY
+
+				image adoption
+			}
+			set_counter mpc_ask_julii 0
+		end_if
+
+		if I_CompareCounter mpc_ask_reload = 1
+			message_prompt
+			{
+				flag_counter mpc_flag
+				result_counter mpc_result
+
+				title MPC_RELOAD_TITLE
+				body MPC_RELOAD_BODY
+
+				image adoption
+			}
+			set_counter mpc_ask_reload 0
+		end_if
+
+	end_while
 
 end_script

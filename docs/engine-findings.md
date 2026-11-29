@@ -17,6 +17,17 @@ Reference material: Feral's modding repo, <https://github.com/FeralInteractive/r
 | 7 | Is the `end_of_turn_autosave` option usable as the hand-off save? | Needs a game session | |
 | 8 | Linux mod path, file-name case, manifest regeneration | Needs a game session | Path assumed: `~/.local/share/feral-interactive/Total War ROME REMASTERED/Mods/My Mods/`. The example mod has mixed-case file names (`CampaignScript.txt`), which may matter on Linux. |
 
+## Confirmed in play (29/11/2026, Linux)
+
+- **Linux looks for mods under a lower-case folder.** A file-open trace showed the game reading `Mods/my mods/<mod>/data/...`, while the launcher creates and lists `Mods/My Mods`. Without a lower-case alias (`ln -s "My Mods" "my mods"`) the mod shows as active but none of its files are used. Workshop installs live elsewhere and are untested.
+- **A mod needs `filelist.json`.** On 2.0.5 the launcher's regenerated manifest lists only the mod's own files, with lower-case names. Scripts, `descr_strat.txt` and `expanded_bi.txt` are all `"checksum": "Blacklisted"`, so the manifest can be written by the build script.
+- **Scripts must use CRLF line ends.** With LF only, the parser silently dropped the line after some commands (`script_log`, `disable_entire_ui`, `monitor_event`, repeated `declare_counter`), which surfaced as "don't recognise this token: {" on `message_prompt`. With CRLF the same script parsed cleanly with correct line numbers.
+- **`console_command control <faction>` works from a `FactionTurnStart` monitor.** Ending the Julii turn handed control to Gaul.
+- **`script_log` text reaches no log file.** It goes to stdout only. With `verbose_script_logging`, `logs/scripting_log.txt` records every executed command as `(<script>::<line>) Executing command <name>`, which the helper can read instead.
+- **Script files are read when a campaign starts,** so a script change needs a new campaign but not a game restart. `expanded_bi.txt` timing is untested.
+- **The game buffers its logs.** They can lag well behind play, so absence of a line mid-session proves nothing.
+- **The launcher script refuses to run outside Steam** and relaunches through `steam://rungameid`; setting `STEAM_RUNTIME=0` runs it directly, which is what made tracing possible.
+
 ## Confirmed from the reference and the binary
 
 - **No save or load command** exists for scripts or the console. Saving is a player action.

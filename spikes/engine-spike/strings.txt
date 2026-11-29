@@ -1,3 +1,7 @@
 {MPC_HANDOFF_GAULS_TITLE}	Hand over to Gaul
 {MPC_HANDOFF_JULII_TITLE}	Hand over to the Julii
 {MPC_HANDOFF_BODY}	The map is locked. Try to save the game from the ESC menu now, then choose Yes to unlock the map and take your turn.
+{MPC_RELOAD_TITLE}	Game reloaded
+{MPC_RELOAD_BODY}	The script saw this save being loaded. Choose Yes to continue.
+{MPC_LOADED_TITLE}	Multiplayer campaign mod loaded
+{MPC_LOADED_BODY}	The multiplayer campaign mod is running. Human factions in this test: the Julii and Gaul. Choose Yes to begin.
