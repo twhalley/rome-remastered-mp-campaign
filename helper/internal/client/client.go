@@ -24,10 +24,14 @@ import (
 	"github.com/twhalley/rome-remastered-mp-campaign/helper/internal/relay"
 )
 
-// EndOfTurnAutosave matches the autosave the game writes when a player presses
-// End Turn, e.g. "save_Autosave   Gaul   Turn 3 End.sav". The words are the
-// English game's; other languages need a different pattern.
-const EndOfTurnAutosave = `^save_Autosave\s+.+\s+Turn \d+ End\.sav$`
+// EndOfTurnAutosave returns the pattern for the autosave the game writes when
+// the given faction's player presses End Turn, e.g.
+// "save_Autosave   Gaul   Turn 3 End.sav". Only that player's own autosave is
+// a finished turn: pressing End Turn during someone else's turn writes theirs.
+// The words are the English game's; other languages need their own pattern.
+func EndOfTurnAutosave(faction string) string {
+	return `^save_Autosave\s+` + regexp.QuoteMeta(relay.AutosaveNames[faction]) + `\s+Turn \d+ End\.sav$`
+}
 
 // ReceivedPrefix is put on a downloaded save so it stands out in the load list.
 const ReceivedPrefix = "save_MP "
@@ -67,7 +71,10 @@ type fileStamp struct {
 // New checks the configuration and returns a client.
 func New(cfg Config) (*Client, error) {
 	if cfg.Pattern == nil {
-		cfg.Pattern = regexp.MustCompile(EndOfTurnAutosave)
+		if relay.AutosaveNames[cfg.Me] == "" {
+			return nil, fmt.Errorf("unknown faction: %s", cfg.Me)
+		}
+		cfg.Pattern = regexp.MustCompile(EndOfTurnAutosave(cfg.Me))
 	}
 	if cfg.Poll == 0 {
 		cfg.Poll = time.Second

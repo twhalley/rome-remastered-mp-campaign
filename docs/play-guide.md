@@ -39,20 +39,19 @@ Faction names for `-humans` and `-me`: `romans_julii`, `romans_brutii`, `romans_
 
 **When the helper says "YOUR TURN"**
 
-1. In the game choose Load Game and load the save it names (it starts with "MP Autosave").
+1. In the game choose Load Game (from the pause menu or the main menu) and load the save it names (it starts with "MP Autosave").
 2. The map is hidden and a message asks whether you are the previous player. Answer **No**.
 3. Press **End Turn**. The computer factions before you take their turns. If one makes you a diplomatic offer, answer it.
 4. A "your turn" message arrives with the map still hidden. Answer **Yes** and play.
 
 **When you have finished**
 
-1. Press **End Turn**. The helper sends your turn on within a few seconds and says who is next.
-2. Quit to the main menu. Your game would otherwise carry on into the next player's turn.
+Press **End Turn**. The helper sends your turn on within a few seconds and says who is next. You can leave the game as it is: it shows the next player's turn message with the map hidden. When your turn comes round, load the new save from the pause menu.
 
 ## Good to know
 
 - Your taxes are set automatically each turn. Building and recruitment are yours.
-- Battles between players cannot be fought; auto-resolve them.
+- On your own turn you fight battles as usual. Two players cannot command in the same battle: if you attack another player's army, the computer leads theirs. If a computer faction attacks a player who is not at the keyboard, the game resolves it automatically.
 - The hidden map is a courtesy, not a lock: the minimap and the lists still show a little. Play with people you trust.
 - Without the helper you can pass saves by hand: send the newest `save_Autosave … End.sav` from your saves folder to the next player.
 - If the game is not in English, the helper will not recognise the autosave names. Start it with `-autosave-regex` and a pattern that matches your language's end-of-turn autosave.

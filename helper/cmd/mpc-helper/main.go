@@ -70,15 +70,18 @@ func main() {
 	humans := fs.String("humans", "", "comma-separated human factions (host)")
 	me := fs.String("me", "", "your faction")
 	saves := fs.String("saves", defaultSavesDir(), "the game's saves folder")
-	pattern := fs.String("autosave-regex", client.EndOfTurnAutosave, "file names that count as an end-of-turn autosave")
+	pattern := fs.String("autosave-regex", "", "file names that count as your end-of-turn autosave (default: the English name of your faction's)")
 	_ = fs.Parse(os.Args[2:])
 	if *relayURL == "" || *me == "" {
 		usage()
 	}
-	re, err := regexp.Compile(*pattern)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "bad -autosave-regex:", err)
-		os.Exit(2)
+	var re *regexp.Regexp // nil: the client works it out from the faction
+	if *pattern != "" {
+		var err error
+		if re, err = regexp.Compile(*pattern); err != nil {
+			fmt.Fprintln(os.Stderr, "bad -autosave-regex:", err)
+			os.Exit(2)
+		}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -111,7 +114,7 @@ func main() {
 		OnMyTurn: func(st relay.State, path string) {
 			name := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "save_"), ".sav")
 			logf("YOUR TURN. %s has finished.", st.From)
-			logf("In the game: Load Game, choose \"%s\", then press End Turn to move on to your faction.", name)
+			logf("In the game: Load Game (the pause menu has it too), choose \"%s\", answer No, then press End Turn.", name)
 			notify("Your turn", st.From+" has finished. Load \""+name+"\" and press End Turn.")
 		},
 	})

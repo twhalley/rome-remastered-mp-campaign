@@ -17,7 +17,7 @@ Status: tested with unit tests and by passing a real save between two folders on
 Two consequences worth knowing:
 
 - The save is taken at the end of the previous player's turn, so the next player loads into that player's position. The mod hides the map there until the campaign has moved on to their own faction.
-- After pressing End Turn, the previous player's own game carries on into the next player's turn. They should quit to the menu at that point.
+- After pressing End Turn, the previous player's own game carries on into the next player's turn, with the map hidden. They can leave it there. The helper only ever sends a player's own end-of-turn autosave, so pressing End Turn again by mistake does no harm to the others.
 
 ## Use
 

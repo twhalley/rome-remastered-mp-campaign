@@ -116,6 +116,22 @@ func TestTurnPassesFromOnePlayerToTheNext(t *testing.T) {
 	}
 }
 
+func TestAnotherFactionsTurnEndIsNotUploaded(t *testing.T) {
+	ctx := context.Background()
+	ts, room := setup(t, "gauls", "germans")
+	gaul := newPlayer(t, ts, room.Room, "gauls")
+	if _, err := gaul.c.Baseline(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Gaul's player stays in the game after ending their turn and presses End
+	// Turn again during Germania's turn. That autosave is not Gaul's turn.
+	gaul.write(t, "save_Autosave   Germania   Turn 1 End.sav", "written on Gaul's machine")
+	gaul.settle(t)
+	if st, _ := gaul.c.State(ctx); st.Seq != 0 {
+		t.Fatalf("another faction's turn end was uploaded: %+v", st)
+	}
+}
+
 func TestOldAndUnrelatedSavesAreNotUploaded(t *testing.T) {
 	ctx := context.Background()
 	ts, room := setup(t, "gauls", "germans")

@@ -29,6 +29,16 @@ var Factions = []string{
 	"greek_cities", "numidia", "scythia", "spain", "thrace",
 }
 
+// AutosaveNames gives each faction's name as the English game writes it into
+// autosave file names ("save_Autosave   Gaul   Turn 3 End.sav").
+var AutosaveNames = map[string]string{
+	"romans_julii": "The House of Julii", "romans_brutii": "The House of Brutii", "romans_scipii": "The House of Scipii",
+	"macedon": "Macedon", "egypt": "Egypt", "seleucid": "The Seleucid Empire", "carthage": "Carthage",
+	"parthia": "Parthia", "pontus": "Pontus", "gauls": "Gaul", "germans": "Germania", "britons": "Britannia",
+	"armenia": "Armenia", "dacia": "Dacia", "greek_cities": "The Greek Cities", "numidia": "Numidia",
+	"scythia": "Scythia", "spain": "Spain", "thrace": "Thrace",
+}
+
 // SortHumans returns the given factions in turn order, or an error if one is
 // unknown or repeated.
 func SortHumans(in []string) ([]string, error) {

@@ -120,7 +120,7 @@ def step_key(step: tuple) -> str:
     return f"MPC_GRP_{step[1]}" if step[0] == "group" else f"MPC_ASK_{step[1].upper()}"
 
 
-def build_script(order: list[str], asked: list[str], debug_kill: str | None = None) -> str:
+def build_script(order: list[str], asked: list[str], debug_kill: str | None = None, debug_battle: bool = False) -> str:
     humans = [f for f in order if f not in NOT_PLAYABLE]
     first = order[0]
     steps = setup_steps(asked)
@@ -251,6 +251,16 @@ def build_script(order: list[str], asked: list[str], debug_kill: str | None = No
         w(f"{T}monitor_event FactionTurnStart FactionType {first}\n{T}and I_CompareCounter mpc_dbg_killed = 0\n")
         w(f"{T}{T}set_counter mpc_dbg_killed 1\n{T}{T}console_command kill_faction {debug_kill}\n{T}end_monitor\n\n")
 
+    if debug_battle:
+        # Test hook: once setup is done, put the Julii at war with Gaul and send
+        # a Julii general against a Gaulish army, to see what battle is offered.
+        w("; --- TEST ONLY: Julii attack Gaul -------------------------------------------\n\n")
+        w(f"{T}declare_persistent_counter mpc_dbg_battle\n")
+        w(f"{T}monitor_event ScriptPromptCallback I_CompareCounter mpc_ready = 1\n{T}and I_CompareCounter mpc_dbg_battle = 0\n")
+        w(f"{T}{T}set_counter mpc_dbg_battle 1\n")
+        w(f"{T}{T}console_command diplomatic_stance romans_julii gauls war\n")
+        w(f"{T}{T}engage_armies Lucius Julius, Dumnorix of Bibrax\n{T}end_monitor\n\n")
+
     w("end_script\n")
     return "".join(out)
 
@@ -276,9 +286,9 @@ def build_strings(names: dict[str, str], humans: list[str], asked: list[str], fi
         lines.append(f"{{MPC_ASK_{u}_BODY}}\tWill a human player take {n}? Choose Yes for a player, No to leave it to the computer.")
         lines.append(f"{{MPC_TURN_{u}_TITLE}}\t{n}: your turn")
         lines.append(
-            f"{{MPC_TURN_{u}_BODY}}\tIt is the turn of {n}. The map is hidden until this message is answered: "
-            f"choose Yes when the player of {n} is at the keyboard. Taxes are set automatically after every "
-            "hand-over; building and recruitment stay as you left them."
+            f"{{MPC_TURN_{u}_BODY}}\tIt is the turn of {n}, and the map is hidden. "
+            "If you have just ended your own turn, leave the game as it is: your turn has been passed on. "
+            f"If the player of {n} is at this keyboard, choose Yes to begin."
         )
         lines.append(f"{{MPC_LOADED_{u}_TITLE}}\tCampaign loaded: {n}")
         lines.append(
@@ -290,7 +300,7 @@ def build_strings(names: dict[str, str], humans: list[str], asked: list[str], fi
     lines.append(
         "{MPC_READY_BODY}\tThe human factions are set. If nobody is playing "
         f"{names[first]}, press End Turn now to pass to the first player. "
-        "All battles between players are auto-resolved."
+        "Two players cannot command in the same battle: when you attack another player, the computer leads their army."
     )
     return "\n".join(lines) + "\n"
 
@@ -313,6 +323,7 @@ def main() -> int:
         action="store_true",
         help="add Multiplayer Campaign beside the Imperial Campaign instead of replacing it (about 220 MB)",
     )
+    ap.add_argument("--debug-battle", action="store_true", help="after setup, make the Julii attack a Gaulish army (testing only)")
     ap.add_argument("--debug-kill", metavar="FACTION", help="destroy this faction at the next round start (testing only)")
     args = ap.parse_args()
 
@@ -417,7 +428,7 @@ def main() -> int:
         menu_key, title_key = "UI_FERAL_LP_CAMPAIGN", "UI_FERAL_CAMPAIGN"
 
     (camp / "descr_strat.txt").write_bytes(strat.encode("latin-1"))
-    (camp / SCRIPT_NAME).write_bytes(crlf(build_script(order, asked, args.debug_kill)))
+    (camp / SCRIPT_NAME).write_bytes(crlf(build_script(order, asked, args.debug_kill, args.debug_battle)))
 
     # Feral's interface strings are overridden per language, in data/string_overrides.
     overrides = (
