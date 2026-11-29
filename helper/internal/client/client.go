@@ -1,0 +1,329 @@
+// Package client is the player's side of the save relay: it watches the game's
+// saves folder, uploads the end-of-turn autosave when the player finishes, and
+// downloads the save when it is this player's turn.
+package client
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/twhalley/rome-remastered-mp-campaign/helper/internal/relay"
+)
+
+// EndOfTurnAutosave matches the autosave the game writes when a player presses
+// End Turn, e.g. "save_Autosave   Gaul   Turn 3 End.sav". The words are the
+// English game's; other languages need a different pattern.
+const EndOfTurnAutosave = `^save_Autosave\s+.+\s+Turn \d+ End\.sav$`
+
+// ReceivedPrefix is put on a downloaded save so it stands out in the load list.
+const ReceivedPrefix = "save_MP "
+
+// Config describes one player's helper.
+type Config struct {
+	Relay    string         // base URL of the relay
+	Room     string         // room code
+	Me       string         // this player's faction id, e.g. "gauls"
+	SavesDir string         // the game's saves folder
+	Pattern  *regexp.Regexp // which files count as an end-of-turn save
+	Poll     time.Duration  // how often to look at the saves folder
+	HTTP     *http.Client
+	Log      func(format string, args ...any)
+	// OnMyTurn is called when a save for this player has been written to disk.
+	OnMyTurn func(st relay.State, path string)
+}
+
+// Client syncs one saves folder with one room.
+type Client struct {
+	cfg Config
+
+	// mu guards the fields below: the folder watcher and the relay waiter run
+	// in separate goroutines.
+	mu       sync.Mutex
+	seen     map[string]fileStamp // autosaves already handled, by name
+	received map[string]bool      // names of saves downloaded from the relay
+	hashes   map[string]bool      // content already uploaded or downloaded
+	lastSeq  int
+}
+
+type fileStamp struct {
+	size  int64
+	mtime time.Time
+}
+
+// New checks the configuration and returns a client.
+func New(cfg Config) (*Client, error) {
+	if cfg.Pattern == nil {
+		cfg.Pattern = regexp.MustCompile(EndOfTurnAutosave)
+	}
+	if cfg.Poll == 0 {
+		cfg.Poll = time.Second
+	}
+	if cfg.HTTP == nil {
+		cfg.HTTP = &http.Client{Timeout: 90 * time.Second}
+	}
+	if cfg.Log == nil {
+		cfg.Log = func(string, ...any) {}
+	}
+	if st, err := os.Stat(cfg.SavesDir); err != nil || !st.IsDir() {
+		return nil, fmt.Errorf("saves folder not found: %s", cfg.SavesDir)
+	}
+	cfg.Relay = strings.TrimRight(cfg.Relay, "/")
+	return &Client{cfg: cfg, seen: map[string]fileStamp{}, received: map[string]bool{}, hashes: map[string]bool{}}, nil
+}
+
+// CreateRoom asks the relay for a new room for the given human factions.
+func CreateRoom(ctx context.Context, hc *http.Client, relayURL string, humans []string) (relay.State, error) {
+	body, _ := json.Marshal(map[string][]string{"humans": humans})
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(relayURL, "/")+"/v1/rooms", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	return doState(hc, req)
+}
+
+func doState(hc *http.Client, req *http.Request) (relay.State, error) {
+	var st relay.State
+	resp, err := hc.Do(req)
+	if err != nil {
+		return st, err
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode/100 != 2 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(data, &e)
+		if e.Error == "" {
+			e.Error = resp.Status
+		}
+		return st, errors.New("relay: " + e.Error)
+	}
+	return st, json.Unmarshal(data, &st)
+}
+
+func (c *Client) roomURL(suffix string) string {
+	return c.cfg.Relay + "/v1/rooms/" + url.PathEscape(c.cfg.Room) + suffix
+}
+
+// State fetches the room's current state.
+func (c *Client) State(ctx context.Context) (relay.State, error) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.roomURL(""), nil)
+	return doState(c.cfg.HTTP, req)
+}
+
+// Baseline records the autosaves already in the folder so that old ones are
+// not uploaded, and checks that this player belongs to the room.
+func (c *Client) Baseline(ctx context.Context) (relay.State, error) {
+	st, err := c.State(ctx)
+	if err != nil {
+		return st, err
+	}
+	if relay.NextHuman(st.Humans, c.cfg.Me) == "" {
+		return st, fmt.Errorf("%s is not a human faction in this room (%s)", c.cfg.Me, strings.Join(st.Humans, ", "))
+	}
+	for name, stamp := range c.scan() {
+		c.seen[name] = stamp
+	}
+	return st, nil
+}
+
+func (c *Client) scan() map[string]fileStamp {
+	out := map[string]fileStamp{}
+	entries, err := os.ReadDir(c.cfg.SavesDir)
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		if e.IsDir() || !c.cfg.Pattern.MatchString(e.Name()) {
+			continue
+		}
+		if info, err := e.Info(); err == nil {
+			out[e.Name()] = fileStamp{info.Size(), info.ModTime()}
+		}
+	}
+	return out
+}
+
+// CheckSaves looks for an end-of-turn autosave written since the last look and
+// uploads it. A file is only taken once it has stopped changing, so pending
+// holds what was seen on the previous call.
+func (c *Client) CheckSaves(ctx context.Context, pending map[string]fileStamp) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.scan()
+	for name, stamp := range now {
+		if c.seen[name] == stamp {
+			continue
+		}
+		if pending[name] != stamp { // new or still being written: look again next time
+			pending[name] = stamp
+			continue
+		}
+		delete(pending, name)
+		c.seen[name] = stamp
+
+		// The next player re-ends the previous player's turn after loading the
+		// save, which rewrites that same autosave. It is not their own turn end.
+		if c.received[name] {
+			c.cfg.Log("ignoring %s: it is the save you were sent", name)
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(c.cfg.SavesDir, name))
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(data)
+		h := hex.EncodeToString(sum[:])
+		if c.hashes[h] {
+			continue
+		}
+		st, err := c.upload(ctx, name, data)
+		if err != nil {
+			delete(c.seen, name) // try again on the next look
+			return err
+		}
+		c.hashes[h] = true
+		c.lastSeq = st.Seq
+		c.cfg.Log("turn sent (%s, %d KB). Next to play: %s", name, len(data)/1024, st.Next)
+	}
+	return nil
+}
+
+func (c *Client) upload(ctx context.Context, name string, data []byte) (relay.State, error) {
+	q := url.Values{"from": {c.cfg.Me}, "name": {name}}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPut, c.roomURL("/save?"+q.Encode()), bytes.NewReader(data))
+	return doState(c.cfg.HTTP, req)
+}
+
+// Wait blocks until the room has a newer save (or the relay's timeout passes)
+// and handles it. It returns the state it saw.
+func (c *Client) Wait(ctx context.Context) (relay.State, error) {
+	c.mu.Lock()
+	after := c.lastSeq
+	c.mu.Unlock()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.roomURL(fmt.Sprintf("/wait?after=%d", after)), nil)
+	st, err := doState(c.cfg.HTTP, req)
+	if err != nil {
+		return st, err
+	}
+	return st, c.Handle(ctx, st)
+}
+
+// Handle acts on a room state: if it holds a save this client has not seen and
+// this player is next, the save is downloaded into the saves folder.
+func (c *Client) Handle(ctx context.Context, st relay.State) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if st.Seq <= c.lastSeq {
+		return nil
+	}
+	if st.From == c.cfg.Me {
+		c.lastSeq = st.Seq
+		return nil
+	}
+	if st.Next != c.cfg.Me {
+		c.lastSeq = st.Seq
+		c.cfg.Log("%s finished their turn. Waiting for %s.", st.From, st.Next)
+		return nil
+	}
+	path, err := c.download(ctx, st)
+	if err != nil {
+		return err
+	}
+	c.lastSeq = st.Seq
+	if c.cfg.OnMyTurn != nil {
+		c.cfg.OnMyTurn(st, path)
+	}
+	return nil
+}
+
+func (c *Client) download(ctx context.Context, st relay.State) (string, error) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.roomURL("/save"), nil)
+	resp, err := c.cfg.HTTP.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", errors.New("relay: could not download the save: " + resp.Status)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(data)
+	h := hex.EncodeToString(sum[:])
+	if got := resp.Header.Get("X-Mpc-Sha256"); got != "" && got != h {
+		return "", errors.New("the downloaded save is damaged (checksum mismatch)")
+	}
+
+	// The name comes from another player's machine: keep only its last element.
+	base := filepath.Base(strings.ReplaceAll(st.Name, `\`, "/"))
+	if !strings.HasPrefix(base, "save_") || !strings.HasSuffix(base, ".sav") {
+		return "", errors.New("the relay sent a file that is not named like a save")
+	}
+	out := filepath.Join(c.cfg.SavesDir, ReceivedPrefix+strings.TrimPrefix(base, "save_"))
+	tmp := out + ".part"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return "", err
+	}
+	if err := os.Rename(tmp, out); err != nil {
+		return "", err
+	}
+	c.hashes[h] = true
+	c.received[base] = true
+	return out, nil
+}
+
+// Run syncs until the context ends.
+func (c *Client) Run(ctx context.Context) error {
+	st, err := c.Baseline(ctx)
+	if err != nil {
+		return err
+	}
+	// A save may already be waiting for this player.
+	if err := c.Handle(ctx, st); err != nil {
+		c.cfg.Log("error: %v", err)
+	}
+
+	errs := make(chan error, 1)
+	go func() {
+		for ctx.Err() == nil {
+			if _, err := c.Wait(ctx); err != nil && ctx.Err() == nil {
+				c.cfg.Log("relay: %v (retrying)", err)
+				select {
+				case <-ctx.Done():
+				case <-time.After(5 * time.Second):
+				}
+			}
+		}
+		errs <- ctx.Err()
+	}()
+
+	pending := map[string]fileStamp{}
+	tick := time.NewTicker(c.cfg.Poll)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return <-errs
+		case <-tick.C:
+			if err := c.CheckSaves(ctx, pending); err != nil && ctx.Err() == nil {
+				c.cfg.Log("upload: %v (will retry)", err)
+			}
+		}
+	}
+}

@@ -85,7 +85,7 @@ def prompt(indent: int, flag: str, result: str, key: str) -> str:
     )
 
 
-def build_script(order: list[str], asked: list[str]) -> str:
+def build_script(order: list[str], asked: list[str], debug_kill: str | None = None) -> str:
     humans = [f for f in order if f not in NOT_PLAYABLE]
     first = order[0]
     out: list[str] = []
@@ -173,6 +173,14 @@ def build_script(order: list[str], asked: list[str]) -> str:
         w(f"{T}monitor_event FactionDestroyed FactionType {f}\n{T}{T}set_counter mpc_h_{f} 0\n{T}end_monitor\n\n")
 
     w(f"{T}monitor_event ScriptPromptCallback I_CompareCounter mpc_nf == 1\n{T}{T}set_counter mpc_nf 0\n{T}end_monitor\n\n")
+
+    if debug_kill:
+        # Test hook: destroy a faction at the start of the next round.
+        w(f"; --- TEST ONLY: destroy {debug_kill} -----------------------------------------\n\n")
+        w(f"{T}declare_persistent_counter mpc_dbg_killed\n")
+        w(f"{T}monitor_event FactionTurnStart FactionType {first}\n{T}and I_CompareCounter mpc_dbg_killed = 0\n")
+        w(f"{T}{T}set_counter mpc_dbg_killed 1\n{T}{T}console_command kill_faction {debug_kill}\n{T}end_monitor\n\n")
+
     w("end_script\n")
     return "".join(out)
 
@@ -189,7 +197,7 @@ def build_strings(names: dict[str, str], humans: list[str], first: str) -> str:
         lines.append(f"{{MPC_TURN_{u}_TITLE}}\t{n}: your turn")
         lines.append(f"{{MPC_TURN_{u}_BODY}}\tControl has passed to {n}. Taxes are set automatically after every hand-over; building and recruitment stay as you left them. Choose Yes to begin.")
         lines.append(f"{{MPC_LOADED_{u}_TITLE}}\tCampaign loaded: {n} to play")
-        lines.append(f"{{MPC_LOADED_{u}_BODY}}\tThis save was loaded during the turn of {n}. Choose Yes to continue.")
+        lines.append(f"{{MPC_LOADED_{u}_BODY}}\tThis save was loaded during the turn of {n}. If {n} has finished and you are the next player, choose Yes and press End Turn to move the campaign on to your faction.")
     lines.append("{MPC_READY_TITLE}\tMultiplayer campaign ready")
     lines.append(
         "{MPC_READY_BODY}\tThe human factions are set. If nobody is playing "
@@ -212,6 +220,7 @@ def main() -> int:
     ap.add_argument("--userdata", type=Path, default=Path(os.environ.get("ROME_USERDATA", DEFAULT_USERDATA)))
     ap.add_argument("--out", type=Path, help="output folder (default: the local mods folder)")
     ap.add_argument("--factions", help="comma-separated factions to ask about (testing only)")
+    ap.add_argument("--debug-kill", metavar="FACTION", help="destroy this faction at the next round start (testing only)")
     args = ap.parse_args()
 
     data = args.install / "share/data/data"
@@ -256,7 +265,7 @@ def main() -> int:
         return 1
     (out / "data" / CAMPAIGN / "descr_strat.txt").write_bytes(strat.encode("latin-1"))
 
-    (out / "data" / CAMPAIGN / SCRIPT_NAME).write_bytes(crlf(build_script(order, asked)))
+    (out / "data" / CAMPAIGN / SCRIPT_NAME).write_bytes(crlf(build_script(order, asked, args.debug_kill)))
 
     write_utf16(out / "data/text/expanded_bi.txt", bi.rstrip() + "\n\n" + build_strings(names, humans, order[0]))
 

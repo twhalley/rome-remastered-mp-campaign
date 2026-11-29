@@ -2,7 +2,7 @@
 
 A multiplayer campaign mod for Total War: ROME REMASTERED. Several human players share one Imperial Campaign and take their turns in order; the game hands control to each of them in turn.
 
-Status: the mod works on Linux in testing (patch 2.0.5). It has not been played by real players yet and is not on the Steam Workshop. The helper program that passes saves between players' machines does not exist yet.
+Status: the mod works on Linux in testing (patch 2.0.5). It has not been played by real players yet and is not on the Steam Workshop. A helper program that passes saves between players' machines exists and passes its own tests, but has not been used across two machines; see `helper/README.md`.
 
 ## What it does
 
@@ -17,8 +17,9 @@ Status: the mod works on Linux in testing (patch 2.0.5). It has not been played 
 - **Messages do not open by themselves.** They arrive in the alerts list; pressing End Turn, or clicking the alert, opens the message with its Yes and No buttons.
 - **Battles between players are not playable.** Auto-resolve them. The computer fights a defending player's battles.
 - **Start the campaign as the Julii.** If nobody plays the Julii, press End Turn once after setup to pass to the first player.
-- **Players pass the save by hand** for now (`VFS/Local/Rome/saves` in the game's user folder).
-- **Untested:** a human faction being destroyed, Senate missions for several Roman players, Windows and macOS, and campaigns longer than a few turns.
+- **Passing the save:** by hand (`VFS/Local/Rome/saves` in the game's user folder), or automatically with the helper in `helper/`.
+- **Diplomacy offers interrupt.** When a computer faction makes an offer to a human faction between turns, the game stops and waits for an answer on whichever machine is running those turns.
+- **Untested:** Windows and macOS, and real players on separate machines.
 
 ## Build and install
 
@@ -35,6 +36,7 @@ On Linux the build also creates a lower-case `my mods` link next to `My Mods`. W
 ## Repository layout
 
 - `tools/build_mod.py`: generates the mod.
+- `helper/`: the save helper and relay (Go).
 - `tools/offscreen/game.sh`: runs and drives the game in an invisible session, for testing without taking over the desktop.
 - `docs/engine-findings.md`: what the engine does and does not allow, each item tested in play.
 - `spikes/`, `tools/build-spike.sh`: the small test mod used to find those answers.

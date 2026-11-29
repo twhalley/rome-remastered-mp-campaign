@@ -1,0 +1,312 @@
+// Package relay is the small server that passes a campaign save from the
+// player who has just finished a turn to the player who is next.
+//
+// It keeps one save per room, in memory, and nothing else. A room is reached
+// by its code alone, so the code is long and random and should be shared only
+// with the players.
+package relay
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base32"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Factions lists the playable factions of the Imperial Campaign in turn order.
+var Factions = []string{
+	"romans_julii", "romans_brutii", "romans_scipii", "macedon", "egypt", "seleucid",
+	"carthage", "parthia", "pontus", "gauls", "germans", "britons", "armenia", "dacia",
+	"greek_cities", "numidia", "scythia", "spain", "thrace",
+}
+
+// SortHumans returns the given factions in turn order, or an error if one is
+// unknown or repeated.
+func SortHumans(in []string) ([]string, error) {
+	want := map[string]bool{}
+	for _, f := range in {
+		f = strings.TrimSpace(f)
+		if want[f] {
+			return nil, errors.New("faction listed twice: " + f)
+		}
+		want[f] = true
+	}
+	var out []string
+	for _, f := range Factions {
+		if want[f] {
+			out = append(out, f)
+			delete(want, f)
+		}
+	}
+	for f := range want {
+		return nil, errors.New("unknown faction: " + f)
+	}
+	if len(out) < 2 {
+		return nil, errors.New("a multiplayer campaign needs at least two human factions")
+	}
+	return out, nil
+}
+
+// NextHuman returns the human faction that plays after from.
+func NextHuman(humans []string, from string) string {
+	for i, f := range humans {
+		if f == from {
+			return humans[(i+1)%len(humans)]
+		}
+	}
+	return ""
+}
+
+// State is what a client learns about a room.
+type State struct {
+	Room    string    `json:"room"`
+	Humans  []string  `json:"humans"`
+	Seq     int       `json:"seq"`  // number of saves accepted so far
+	From    string    `json:"from"` // faction that uploaded the current save
+	Next    string    `json:"next"` // faction that should load it
+	Name    string    `json:"name"` // file name of the save on the uploader's machine
+	Size    int       `json:"size"`
+	SHA256  string    `json:"sha256"`
+	Updated time.Time `json:"updated"`
+}
+
+type room struct {
+	state   State
+	save    []byte
+	changed chan struct{} // closed and replaced on every accepted upload
+	touched time.Time
+}
+
+// Options bound what the server will hold.
+type Options struct {
+	MaxSaveBytes int64         // largest save accepted
+	MaxRooms     int           // rooms held at once
+	RoomTTL      time.Duration // idle time after which a room is dropped
+	WaitTimeout  time.Duration // how long a /wait request is held open
+}
+
+// DefaultOptions suit a small public relay. A campaign save is about 1 MB.
+func DefaultOptions() Options {
+	return Options{MaxSaveBytes: 8 << 20, MaxRooms: 500, RoomTTL: 14 * 24 * time.Hour, WaitTimeout: 25 * time.Second}
+}
+
+// Server implements http.Handler.
+type Server struct {
+	opt   Options
+	mu    sync.Mutex
+	rooms map[string]*room
+	now   func() time.Time
+}
+
+// New returns a relay with the given limits.
+func New(opt Options) *Server {
+	return &Server{opt: opt, rooms: map[string]*room{}, now: time.Now}
+}
+
+var (
+	roomRe = regexp.MustCompile(`^[A-Z2-7]{26}$`)
+	// A save name as the game writes it: "save_<anything>.sav", no path parts.
+	nameRe = regexp.MustCompile(`^save_[^/\\\x00-\x1f]{1,150}\.sav$`)
+)
+
+func newCode() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b), nil
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// prune drops idle rooms. Callers hold s.mu.
+func (s *Server) prune() {
+	cut := s.now().Add(-s.opt.RoomTTL)
+	for code, r := range s.rooms {
+		if r.touched.Before(cut) {
+			delete(s.rooms, code)
+		}
+	}
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) < 2 || parts[0] != "v1" || parts[1] != "rooms" {
+		fail(w, http.StatusNotFound, "not found")
+		return
+	}
+	switch {
+	case len(parts) == 2 && r.Method == http.MethodPost:
+		s.create(w, r)
+	case len(parts) == 3 && r.Method == http.MethodGet:
+		s.get(w, parts[2])
+	case len(parts) == 4 && parts[3] == "wait" && r.Method == http.MethodGet:
+		s.wait(w, r, parts[2])
+	case len(parts) == 4 && parts[3] == "save" && r.Method == http.MethodPut:
+		s.put(w, r, parts[2])
+	case len(parts) == 4 && parts[3] == "save" && r.Method == http.MethodGet:
+		s.download(w, parts[2])
+	default:
+		fail(w, http.StatusNotFound, "not found")
+	}
+}
+
+func (s *Server) create(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Humans []string `json:"humans"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+		fail(w, http.StatusBadRequest, "bad request body")
+		return
+	}
+	humans, err := SortHumans(req.Humans)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	code, err := newCode()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "could not create a room code")
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.prune()
+	if len(s.rooms) >= s.opt.MaxRooms {
+		fail(w, http.StatusServiceUnavailable, "the relay is full; try again later")
+		return
+	}
+	rm := &room{state: State{Room: code, Humans: humans}, changed: make(chan struct{}), touched: s.now()}
+	s.rooms[code] = rm
+	writeJSON(w, http.StatusCreated, rm.state)
+}
+
+// find returns the room, or writes the error. Callers hold s.mu.
+func (s *Server) find(w http.ResponseWriter, code string) *room {
+	if !roomRe.MatchString(code) {
+		fail(w, http.StatusNotFound, "no such room")
+		return nil
+	}
+	rm := s.rooms[code]
+	if rm == nil {
+		fail(w, http.StatusNotFound, "no such room")
+		return nil
+	}
+	rm.touched = s.now()
+	return rm
+}
+
+func (s *Server) get(w http.ResponseWriter, code string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if rm := s.find(w, code); rm != nil {
+		writeJSON(w, http.StatusOK, rm.state)
+	}
+}
+
+// wait answers as soon as the room holds a save newer than ?after=, or with the
+// current state when the timeout passes.
+func (s *Server) wait(w http.ResponseWriter, r *http.Request, code string) {
+	after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+	s.mu.Lock()
+	rm := s.find(w, code)
+	if rm == nil {
+		s.mu.Unlock()
+		return
+	}
+	if rm.state.Seq > after {
+		st := rm.state
+		s.mu.Unlock()
+		writeJSON(w, http.StatusOK, st)
+		return
+	}
+	ch := rm.changed
+	s.mu.Unlock()
+
+	select {
+	case <-ch:
+	case <-time.After(s.opt.WaitTimeout):
+	case <-r.Context().Done():
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if rm := s.find(w, code); rm != nil {
+		writeJSON(w, http.StatusOK, rm.state)
+	}
+}
+
+func (s *Server) put(w http.ResponseWriter, r *http.Request, code string) {
+	from, name := r.URL.Query().Get("from"), r.URL.Query().Get("name")
+	if !nameRe.MatchString(name) {
+		fail(w, http.StatusBadRequest, "bad save name")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, s.opt.MaxSaveBytes))
+	if err != nil {
+		fail(w, http.StatusRequestEntityTooLarge, "save is too large")
+		return
+	}
+	if len(body) == 0 {
+		fail(w, http.StatusBadRequest, "empty save")
+		return
+	}
+	sum := sha256.Sum256(body)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rm := s.find(w, code)
+	if rm == nil {
+		return
+	}
+	next := NextHuman(rm.state.Humans, from)
+	if next == "" {
+		fail(w, http.StatusBadRequest, "that faction is not a human player in this room")
+		return
+	}
+	rm.save = body
+	rm.state.Seq++
+	rm.state.From, rm.state.Next, rm.state.Name = from, next, name
+	rm.state.Size, rm.state.SHA256, rm.state.Updated = len(body), hex.EncodeToString(sum[:]), s.now().UTC()
+	close(rm.changed)
+	rm.changed = make(chan struct{})
+	writeJSON(w, http.StatusOK, rm.state)
+}
+
+func (s *Server) download(w http.ResponseWriter, code string) {
+	s.mu.Lock()
+	rm := s.find(w, code)
+	if rm == nil {
+		s.mu.Unlock()
+		return
+	}
+	if rm.save == nil {
+		s.mu.Unlock()
+		fail(w, http.StatusNotFound, "no save has been uploaded yet")
+		return
+	}
+	body, st := rm.save, rm.state
+	s.mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Mpc-Seq", strconv.Itoa(st.Seq))
+	w.Header().Set("X-Mpc-Sha256", st.SHA256)
+	_, _ = w.Write(body)
+}

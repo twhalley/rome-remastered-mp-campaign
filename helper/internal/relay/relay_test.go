@@ -1,0 +1,194 @@
+package relay
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func newTestServer(t *testing.T, opt Options) *httptest.Server {
+	t.Helper()
+	ts := httptest.NewServer(New(opt))
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+func createRoom(t *testing.T, ts *httptest.Server, humans ...string) State {
+	t.Helper()
+	body, _ := json.Marshal(map[string][]string{"humans": humans})
+	resp, err := http.Post(ts.URL+"/v1/rooms", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create: %s", resp.Status)
+	}
+	var st State
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+func put(t *testing.T, url string, body []byte) *http.Response {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPut, url, bytes.NewReader(body))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func TestSortHumansUsesTurnOrder(t *testing.T) {
+	got, err := SortHumans([]string{"germans", "romans_julii", "gauls"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "romans_julii,gauls,germans" {
+		t.Fatalf("got %v", got)
+	}
+	for _, bad := range [][]string{{"gauls"}, {"gauls", "gauls"}, {"gauls", "atlantis"}, {"gauls", "slave"}} {
+		if _, err := SortHumans(bad); err == nil {
+			t.Errorf("SortHumans(%v) should fail", bad)
+		}
+	}
+}
+
+func TestNextHumanWrapsAround(t *testing.T) {
+	h := []string{"romans_julii", "gauls", "germans"}
+	for from, want := range map[string]string{"romans_julii": "gauls", "gauls": "germans", "germans": "romans_julii", "egypt": ""} {
+		if got := NextHuman(h, from); got != want {
+			t.Errorf("NextHuman(%s) = %q, want %q", from, got, want)
+		}
+	}
+}
+
+func TestUploadThenDownload(t *testing.T) {
+	ts := newTestServer(t, DefaultOptions())
+	st := createRoom(t, ts, "gauls", "germans")
+	base := ts.URL + "/v1/rooms/" + st.Room
+
+	resp, _ := http.Get(base + "/save")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("download before any upload: %s", resp.Status)
+	}
+	resp.Body.Close()
+
+	save := []byte("pretend campaign save")
+	resp = put(t, base+"/save?from=gauls&name=save_Autosave%20%20%20Gaul%20%20%20Turn%201%20End.sav", save)
+	var after State
+	_ = json.NewDecoder(resp.Body).Decode(&after)
+	resp.Body.Close()
+	if after.Seq != 1 || after.Next != "germans" || after.From != "gauls" || after.Size != len(save) {
+		t.Fatalf("state after upload: %+v", after)
+	}
+
+	resp, _ = http.Get(base + "/save")
+	got, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !bytes.Equal(got, save) || resp.Header.Get("X-Mpc-Sha256") != after.SHA256 {
+		t.Fatalf("downloaded save does not match the upload")
+	}
+}
+
+func TestUploadIsRejected(t *testing.T) {
+	opt := DefaultOptions()
+	opt.MaxSaveBytes = 16
+	ts := newTestServer(t, opt)
+	st := createRoom(t, ts, "gauls", "germans")
+	base := ts.URL + "/v1/rooms/" + st.Room
+
+	cases := map[string]struct {
+		url  string
+		body string
+		want int
+	}{
+		"faction not in room": {base + "/save?from=egypt&name=save_a.sav", "x", http.StatusBadRequest},
+		"path in name":        {base + "/save?from=gauls&name=save_..%2F..%2Fevil.sav", "x", http.StatusBadRequest},
+		"not a save name":     {base + "/save?from=gauls&name=notes.txt", "x", http.StatusBadRequest},
+		"empty":               {base + "/save?from=gauls&name=save_a.sav", "", http.StatusBadRequest},
+		"too large":           {base + "/save?from=gauls&name=save_a.sav", strings.Repeat("x", 17), http.StatusRequestEntityTooLarge},
+		"unknown room":        {ts.URL + "/v1/rooms/AAAAAAAAAAAAAAAAAAAAAAAAAA/save?from=gauls&name=save_a.sav", "x", http.StatusNotFound},
+	}
+	for name, c := range cases {
+		resp := put(t, c.url, []byte(c.body))
+		resp.Body.Close()
+		if resp.StatusCode != c.want {
+			t.Errorf("%s: got %s, want %d", name, resp.Status, c.want)
+		}
+	}
+}
+
+func TestWaitReturnsWhenASaveArrives(t *testing.T) {
+	ts := newTestServer(t, DefaultOptions())
+	st := createRoom(t, ts, "gauls", "germans")
+	base := ts.URL + "/v1/rooms/" + st.Room
+
+	done := make(chan State, 1)
+	go func() {
+		resp, err := http.Get(base + "/wait?after=0")
+		if err != nil {
+			return
+		}
+		defer resp.Body.Close()
+		var s State
+		_ = json.NewDecoder(resp.Body).Decode(&s)
+		done <- s
+	}()
+	time.Sleep(100 * time.Millisecond)
+	put(t, base+"/save?from=germans&name=save_a.sav", []byte("x")).Body.Close()
+
+	select {
+	case s := <-done:
+		if s.Seq != 1 || s.Next != "gauls" {
+			t.Fatalf("wait returned %+v", s)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("wait did not return after an upload")
+	}
+}
+
+func TestWaitTimesOutWithCurrentState(t *testing.T) {
+	opt := DefaultOptions()
+	opt.WaitTimeout = 50 * time.Millisecond
+	ts := newTestServer(t, opt)
+	st := createRoom(t, ts, "gauls", "germans")
+	resp, err := http.Get(ts.URL + "/v1/rooms/" + st.Room + "/wait?after=0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var s State
+	_ = json.NewDecoder(resp.Body).Decode(&s)
+	if resp.StatusCode != http.StatusOK || s.Seq != 0 {
+		t.Fatalf("got %s %+v", resp.Status, s)
+	}
+}
+
+func TestIdleRoomsAreDroppedAndRoomLimitHolds(t *testing.T) {
+	opt := DefaultOptions()
+	opt.MaxRooms = 1
+	opt.RoomTTL = time.Hour
+	srv := New(opt)
+	clock := time.Now()
+	srv.now = func() time.Time { return clock }
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	createRoom(t, ts, "gauls", "germans")
+	body, _ := json.Marshal(map[string][]string{"humans": {"gauls", "germans"}})
+	resp, _ := http.Post(ts.URL+"/v1/rooms", "application/json", bytes.NewReader(body))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("second room with MaxRooms=1: %s", resp.Status)
+	}
+	clock = clock.Add(2 * time.Hour)
+	createRoom(t, ts, "gauls", "germans") // the idle room has been dropped
+}
