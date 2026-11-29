@@ -10,7 +10,7 @@ Reference material: Feral's modding repo, <https://github.com/FeralInteractive/r
 |---|---|---|---|
 | 1 | Is there a full script command/event/condition reference? | Done | Yes, in Feral's repo under `documentation/feature_guides/scripts/` (`docudemon_commands.txt`, `docudemon_events.txt`, `docudemon_conditions.txt`, `docudemon_romeshell.txt`). The game also regenerates them in `VFS/Local/Rome/documentation` at launch. |
 | 2 | Does Feral's `HotseatFactionSelector` example run on this build? | Needs a game session | Installed in `Mods/My Mods/`, not yet run. |
-| 3 | Do the hotseat launch options (`multirun`, `command_all`) give a native hotseat? | Needs a game session | |
+| 3 | Do the hotseat launch options (`multirun`, `command_all`) give a native hotseat? | Done | No. See "Confirmed in play". |
 | 4 | What does `control` break (automanage, taxes, Senate missions, AI building)? | Needs a game session | |
 | 5 | Where do `script_log` lines land? | Needs a game session | Docs say `VFS/Local/Rome/logs/scripting_log.txt` with the `verbose_script_logging` option. |
 | 6 | Does `GameReloaded` fire, and can the player still save while `disable_entire_ui` is active? | Needs a game session | |
@@ -35,6 +35,7 @@ Reference material: Feral's modding repo, <https://github.com/FeralInteractive/r
 - **Attached without `once_only`, the script restarts on every load.** This is Feral's "background script" (their `decorative_resources` example uses it). Tested: new campaign, save, load. The script ran again from the top, a persistent counter told it this was a reload, the "Game reloaded" alert appeared, and ending the turn handed control to Gaul as before. Save passing between players rests on this.
 - **Reload detection belongs in top-level code,** not a `GameReloaded` monitor: test a persistent counter that the first run sets.
 - **The launcher's Regenerate Manifest writes numeric checksums** for our three files; the algorithm is not CRC32, Adler-32 or an MD5/SHA-1 prefix. A hand-written manifest with `"Blacklisted"` entries also loads. Whether a mismatch matters for the "stored mods differ" warning on load is open.
+- **No native hotseat from launch options.** Launched with `multirun command_all custom_all` and mods off, a vanilla Julii campaign ran every other faction under AI and came back to the Julii on turn 2. The "hotseat multiplayer" strings in the binary are not reachable this way. `control` switching is the only route, so the management reset has to be designed around.
 - **Starting a new campaign plays an intro video** that swallows input until skipped with Escape.
 - **The game can be driven by `xdotool` on KDE Wayland** (it is an XWayland window at 0,0). Clicks need a hover pause and a held press; see the play-test notes.
 - **"Realistic Governance" was on** in the campaign options, which is why towns without a governor could not be managed by hand.
