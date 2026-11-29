@@ -25,6 +25,9 @@ Reference material: Feral's modding repo, <https://github.com/FeralInteractive/r
 - **`console_command control <faction>` works from a `FactionTurnStart` monitor.** Ending the Julii turn handed control to Gaul.
 - **`message_prompt` arrives as an alert in the message list,** not as a pop-up. The player has to open it to answer.
 - **`disable_entire_ui` is the wrong lock.** It stops the player opening the alert, so the prompt can never be answered, while units and buildings on the map stay clickable. Hiding the map between players needs another approach; candidate: `halt_ai <faction>` before the next human's turn, and switch control only after the save is reloaded.
+- **Full round trip works.** Julii → Gaul → Julii over one turn, with a hand-over alert answered at each switch and no script errors.
+- **A prompt at campaign start works** (turn 0, from the `while` loop), used for the "mod loaded" message.
+- **Tax level is not reset to low by `control`.** Gaul's towns showed Very High and the Julii capital High after the switch. Automanage was ticked on the two towns seen clearly, but both had no governor, where automanage is the game default, so whether `control` forces automanage on governed towns is still open.
 - **`script_log` text reaches no log file.** It goes to stdout only. With `verbose_script_logging`, `logs/scripting_log.txt` records every executed command as `(<script>::<line>) Executing command <name>`, which the helper can read instead.
 - **Script files are read when a campaign starts,** so a script change needs a new campaign but not a game restart. `expanded_bi.txt` timing is untested.
 - **The game buffers its logs.** They can lag well behind play, so absence of a line mid-session proves nothing.
