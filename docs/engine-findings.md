@@ -43,7 +43,19 @@ Options go in the launcher's advanced options box, separated by spaces.
 
 Afterwards the logs in `VFS/Local/Rome/logs/` answer spikes 2, 4, 5 and 8.
 
-**Session B: native hotseat options**
+**Session B: our engine spike**
+
+Build it first with `tools/build-spike.sh`. It fixes two human factions, the Julii and Gaul.
+1. Launch with `enable_logging verbose_script_logging`. Disable "Rome Hotseat", enable "MPC Engine Spike", regenerate its manifest if asked.
+2. Start a new Imperial Campaign as the Julii and end the turn.
+3. A "Hand over to Gaul" prompt should appear with the map locked. Before answering, try to save from the ESC menu. Note whether the save works and whether the prompt can be answered while locked. If the game is stuck, quit from the ESC menu.
+4. Answer Yes. Check Gaul's settlements for automanage and tax level, play the turn, end it.
+5. On the "Hand over to the Julii" prompt, save, quit to the menu, load that save. Note whether the prompt and the lock come back.
+6. Play two more rounds, then quit.
+
+Afterwards `logs/scripting_log.txt` should hold `MPC|` lines; that answers spikes 4, 5 and 6.
+
+**Session C: native hotseat options**
 1. Disable the mod. Launch with `multirun`, start a vanilla campaign, end a turn, and note whether a second faction becomes playable.
 2. Repeat with `command_all`.
 3. Repeat with `end_of_turn_autosave` and check `VFS/Local/Rome/saves` for the autosave.

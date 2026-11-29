@@ -1,0 +1,11 @@
+{
+	"Description": "Engine test for the multiplayer campaign mod. Not for play.",
+	"Mod Name": "MPC Engine Spike",
+	"Preview Image": "",
+	"Supports Alex": false,
+	"Supports BI": false,
+	"Supports Rome": true,
+	"Tags": [ ],
+	"Visibility": 0,
+	"Workshop ID": 0
+}

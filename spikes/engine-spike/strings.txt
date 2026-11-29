@@ -1,0 +1,3 @@
+{MPC_HANDOFF_GAULS_TITLE}	Hand over to Gaul
+{MPC_HANDOFF_JULII_TITLE}	Hand over to the Julii
+{MPC_HANDOFF_BODY}	The map is locked. Try to save the game from the ESC menu now, then choose Yes to unlock the map and take your turn.

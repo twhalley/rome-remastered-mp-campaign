@@ -1,0 +1,96 @@
+script
+
+; Engine spike for the multiplayer campaign mod. Not the real mod.
+; Two human factions are fixed: the Julii and Gaul. Start the campaign as the Julii.
+;
+; It answers these questions from docs/engine-findings.md:
+;   5. where script_log lines land
+;   6. whether GameReloaded fires, and whether the game can be saved while the UI is locked
+;   4. what "control" does to the faction that is handed over
+;
+; Every log line starts with MPC| so the helper can find it later.
+
+	declare_persistent_counter mpc_started
+	declare_counter mpc_prompt_flag
+	declare_counter mpc_prompt_result
+
+	if I_CompareCounter mpc_started = 0
+		script_log MPC|campaign_start
+		set_counter mpc_started 1
+	end_if
+
+	if I_CompareCounter mpc_started = 1
+		script_log MPC|script_running
+	end_if
+
+; --- reload detection -------------------------------------------------------
+
+	monitor_event GameReloaded TrueCondition
+		script_log MPC|reloaded
+	end_monitor
+
+; --- hand control to the next human faction ---------------------------------
+; The Brutii move straight after the Julii, and Germania straight after Gaul,
+; so their turn start is the moment the previous human has finished.
+
+	monitor_event FactionTurnStart FactionType romans_brutii
+		script_log MPC|control_to|gauls
+		console_command control gauls
+	end_monitor
+
+	monitor_event FactionTurnStart FactionType germans
+		script_log MPC|control_to|romans_julii
+		console_command control romans_julii
+	end_monitor
+
+; --- lock the map at the start of each human turn ---------------------------
+
+	monitor_event FactionTurnStart FactionType gauls
+		script_log MPC|turn_start|gauls
+		console_command go_to_capital gauls
+		disable_entire_ui
+		message_prompt
+		{
+			flag_counter mpc_prompt_flag
+			result_counter mpc_prompt_result
+
+			title MPC_HANDOFF_GAULS_TITLE
+			body MPC_HANDOFF_BODY
+
+			image adoption
+		}
+	end_monitor
+
+	monitor_event FactionTurnStart FactionType romans_julii
+		script_log MPC|turn_start|romans_julii
+		console_command go_to_capital romans_julii
+		disable_entire_ui
+		message_prompt
+		{
+			flag_counter mpc_prompt_flag
+			result_counter mpc_prompt_result
+
+			title MPC_HANDOFF_JULII_TITLE
+			body MPC_HANDOFF_BODY
+
+			image adoption
+		}
+	end_monitor
+
+	monitor_event ScriptPromptCallback I_CompareCounter mpc_prompt_flag == 1
+		enable_entire_ui
+		script_log MPC|unlocked
+		set_counter mpc_prompt_flag 0
+	end_monitor
+
+; --- turn end markers ---------------------------------------------------------
+
+	monitor_event FactionTurnEnd FactionType gauls
+		script_log MPC|turn_end|gauls
+	end_monitor
+
+	monitor_event FactionTurnEnd FactionType romans_julii
+		script_log MPC|turn_end|romans_julii
+	end_monitor
+
+end_script
