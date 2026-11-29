@@ -94,6 +94,39 @@ type Client struct {
 	received map[string]bool      // names of saves downloaded from the relay
 	hashes   map[string]bool      // content already uploaded or downloaded
 	lastSeq  int
+
+	// What the status page shows; guarded by statusMu.
+	statusMu sync.Mutex
+	room     relay.State
+	lastOK   time.Time
+	lastErr  string
+}
+
+// Status is a snapshot of the helper's view of the room.
+type Status struct {
+	Relay     string
+	Room      relay.State
+	Me        string
+	LastOK    time.Time // last successful contact with the relay
+	LastError string    // empty while the relay is answering
+}
+
+// Status returns what the helper currently knows.
+func (c *Client) Status() Status {
+	c.statusMu.Lock()
+	defer c.statusMu.Unlock()
+	return Status{Relay: c.cfg.Relay, Room: c.room, Me: c.cfg.Me, LastOK: c.lastOK, LastError: c.lastErr}
+}
+
+// note records the outcome of a relay request for the status page.
+func (c *Client) note(st relay.State, err error) {
+	c.statusMu.Lock()
+	defer c.statusMu.Unlock()
+	if err != nil {
+		c.lastErr = err.Error()
+		return
+	}
+	c.room, c.lastOK, c.lastErr = st, time.Now(), ""
 }
 
 type fileStamp struct {
@@ -161,14 +194,18 @@ func (c *Client) roomURL(suffix string) string {
 // State fetches the room's current state.
 func (c *Client) State(ctx context.Context) (relay.State, error) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.roomURL(""), nil)
-	return doState(c.cfg.HTTP, req)
+	st, err := doState(c.cfg.HTTP, req)
+	c.note(st, err)
+	return st, err
 }
 
 // Join registers this player's faction with the room. It is refused only if
 // the campaign has already started without that faction.
 func (c *Client) Join(ctx context.Context) (relay.State, error) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.roomURL("/join?faction="+url.QueryEscape(c.cfg.Me)), nil)
-	return doState(c.cfg.HTTP, req)
+	st, err := doState(c.cfg.HTTP, req)
+	c.note(st, err)
+	return st, err
 }
 
 // Baseline joins the room and records the autosaves already in the folder so
@@ -275,7 +312,9 @@ func (c *Client) CheckSaves(ctx context.Context, pending map[string]fileStamp) e
 func (c *Client) upload(ctx context.Context, name string, data []byte) (relay.State, error) {
 	q := url.Values{"from": {c.cfg.Me}, "name": {name}}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPut, c.roomURL("/save?"+q.Encode()), bytes.NewReader(data))
-	return doState(c.cfg.HTTP, req)
+	st, err := doState(c.cfg.HTTP, req)
+	c.note(st, err)
+	return st, err
 }
 
 // Wait blocks until the room has a newer save (or the relay's timeout passes)
@@ -286,6 +325,9 @@ func (c *Client) Wait(ctx context.Context) (relay.State, error) {
 	c.mu.Unlock()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.roomURL(fmt.Sprintf("/wait?after=%d", after)), nil)
 	st, err := doState(c.cfg.HTTP, req)
+	if ctx.Err() == nil {
+		c.note(st, err)
+	}
 	if err != nil {
 		return st, err
 	}

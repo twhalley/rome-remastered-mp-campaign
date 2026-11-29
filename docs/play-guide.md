@@ -40,6 +40,8 @@ Next time, `mpc-helper` with nothing after it carries on with the same room and 
 
 Faction names for `-me`: `romans_julii`, `romans_brutii`, `romans_scipii`, `macedon`, `egypt`, `seleucid`, `carthage`, `parthia`, `pontus`, `gauls`, `germans`, `britons`, `armenia`, `dacia`, `greek_cities`, `numidia`, `scythia`, `spain`, `thrace`.
 
+While the helper runs, open <http://127.0.0.1:8644> in a browser to see whether you are connected, who is in the room and whose turn it is.
+
 ## Each turn
 
 **When the helper says "YOUR TURN"**

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -90,7 +91,8 @@ The host starts first and gives the others the room code. Once everyone has
 joined, the host starts a new Multiplayer Campaign: the game already knows who
 is playing. Leave the helper running while you play. When you press End Turn it
 sends your turn to the next player; when it is your turn it puts the save in
-your saves folder and tells you its name.
+your saves folder and tells you its name. A status page in your browser shows
+the connection, the players and whose turn it is.
 `)
 	os.Exit(2)
 }
@@ -123,6 +125,7 @@ func main() {
 	me := fs.String("me", "", "your faction")
 	saves := fs.String("saves", "", "the game's saves folder (default: found from the game's usual location)")
 	modDir := fs.String("mod-campaign-dir", "", "the mod's campaign folder, where the host's player list is written")
+	status := fs.String("status", "127.0.0.1:8644", "address of the local status page, or \"off\"")
 	pattern := fs.String("autosave-regex", "", "file names that count as your end-of-turn autosave (default: the English name of your faction's)")
 	_ = fs.Parse(args)
 
@@ -195,6 +198,18 @@ func main() {
 		fatal(err)
 	}
 	saveSession(session{Relay: *relayURL, Room: *room, Me: *me, Saves: *saves})
+	if *status != "off" {
+		// Local only: the page shows the room code.
+		ln, err := net.Listen("tcp", *status)
+		if err != nil {
+			logf("Status page not started (%v). Use -status to choose another address.", err)
+		} else {
+			srv := &http.Server{Handler: c.StatusHandler(), ReadHeaderTimeout: 5 * time.Second}
+			go func() { _ = srv.Serve(ln) }()
+			defer srv.Close()
+			logf("Status page: http://%s", ln.Addr())
+		}
+	}
 	logf("Playing %s. Watching %s", *me, *saves)
 	if err := c.Run(ctx); err != nil && ctx.Err() == nil {
 		fatal(err)

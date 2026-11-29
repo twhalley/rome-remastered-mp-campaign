@@ -37,7 +37,11 @@ The host's helper lists the players as they join and writes them into the mod (`
 
 Leave the helper running while you play. It remembers the room: next time, run `mpc-helper` with no arguments.
 
+While it runs, the helper serves a status page on your own machine at <http://127.0.0.1:8644>: whether it is connected to the relay, the relay address and room code, the players and their factions, and whose turn it is. It refreshes itself every few seconds. Keep it on a second screen or in a small window beside the game.
+
 Options:
+
+- `-status ADDR`: where the status page listens, or `off`. It shows the room code, so keep it on a local address.
 
 - `-saves DIR`: the game's saves folder. Only the Linux default has been checked against a real install.
 - `-mod-campaign-dir DIR` (host): where the mod's campaign folder is, if not in the usual local mods folder.
