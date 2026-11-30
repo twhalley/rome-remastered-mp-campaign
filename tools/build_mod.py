@@ -133,7 +133,7 @@ def step_key(step: tuple) -> str:
     return f"MPC_GRP_{step[1]}" if step[0] == "group" else f"MPC_ASK_{step[1].upper()}"
 
 
-def build_script(order: list[str], asked: list[str], debug_kill: str | None = None, debug_battle: bool = False) -> str:
+def build_script(order: list[str], asked: list[str], debug_kill: str | None = None, debug_battle: bool = False, debug_move: bool = False) -> str:
     humans = [f for f in order if f not in NOT_PLAYABLE]
     first = order[0]
     steps = setup_steps(asked)
@@ -324,6 +324,15 @@ def build_script(order: list[str], asked: list[str], debug_kill: str | None = No
         w(f"{T}{T}console_command diplomatic_stance romans_julii gauls war\n")
         w(f"{T}{T}engage_armies Lucius Julius, Dumnorix of Bibrax\n{T}end_monitor\n\n")
 
+    if debug_move:
+        # Test hook: at the start of the Julii's second turn, order a Julii
+        # general and a Brutii general to move, to see whether they walk.
+        w("; --- TEST ONLY: scripted moves ----------------------------------------------\n\n")
+        w(f"{T}declare_persistent_counter mpc_dbg_move\n")
+        w(f"{T}monitor_event FactionTurnStart FactionType romans_julii\n{T}and I_CompareCounter mpc_dbg_move = 0\n")
+        w(f"{T}{T}set_counter mpc_dbg_move 1\n")
+        w(f"{T}{T}move Flavius Julius, 88, 80\n{T}{T}move Tiberius Brutus, 113, 56\n{T}end_monitor\n\n")
+
     w("end_script\n")
     return "".join(out)
 
@@ -394,6 +403,7 @@ def main() -> int:
         help="add Multiplayer Campaign beside the Imperial Campaign instead of replacing it (about 220 MB)",
     )
     ap.add_argument("--debug-battle", action="store_true", help="after setup, make the Julii attack a Gaulish army (testing only)")
+    ap.add_argument("--debug-move", action="store_true", help="at the Julii's second turn, script two generals to move (testing only)")
     ap.add_argument("--debug-kill", metavar="FACTION", help="destroy this faction at the next round start (testing only)")
     args = ap.parse_args()
 
@@ -498,7 +508,7 @@ def main() -> int:
         menu_key, title_key = "UI_FERAL_LP_CAMPAIGN", "UI_FERAL_CAMPAIGN"
 
     (camp / "descr_strat.txt").write_bytes(strat.encode("latin-1"))
-    (camp / SCRIPT_NAME).write_bytes(crlf(build_script(order, asked, args.debug_kill, args.debug_battle)))
+    (camp / SCRIPT_NAME).write_bytes(crlf(build_script(order, asked, args.debug_kill, args.debug_battle, args.debug_move)))
     (camp / PLAYERS_FILE).write_bytes(crlf(PLAYERS_DEFAULT))
     (camp / LOCAL_FILE).write_bytes(crlf(LOCAL_DEFAULT))
 
