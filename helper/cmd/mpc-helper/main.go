@@ -48,6 +48,9 @@ type session struct {
 	Me    string `json:"me"`
 	Name  string `json:"name"`
 	Saves string `json:"saves"`
+	// ModDir is set for the host: the mod's campaign folder, where the list of
+	// players is written until the campaign starts.
+	ModDir string `json:"modDir,omitempty"`
 }
 
 func sessionPath() string {
@@ -130,6 +133,7 @@ func main() {
 	saves := fs.String("saves", "", "the game's saves folder (default: found from the game's usual location)")
 	modDir := fs.String("mod-campaign-dir", "", "the mod's campaign folder, where the host's player list is written")
 	showOverlay := fs.Bool("overlay", false, "show a small label over the game: connection, players, whose turn")
+	overlayAlways := fs.Bool("overlay-always", false, "keep the label on screen even when the game is not the window in front")
 	status := fs.String("status", "127.0.0.1:8644", "address of the local status page, or \"off\"")
 	pattern := fs.String("autosave-regex", "", "file names that count as your end-of-turn autosave (default: the English name of your faction's)")
 	_ = fs.Parse(args)
@@ -142,6 +146,9 @@ func main() {
 		*relayURL, *room, *me = s.Relay, s.Room, s.Me
 		if *name == "" {
 			*name = s.Name
+		}
+		if *modDir == "" {
+			*modDir = s.ModDir
 		}
 		if *saves == "" {
 			*saves = s.Saves
@@ -171,6 +178,12 @@ func main() {
 	}
 
 	playersFile := ""
+	if mode == "resume" && *modDir != "" {
+		// The host carrying on: keep the player list current until the campaign starts.
+		if info, err := os.Stat(*modDir); err == nil && info.IsDir() {
+			playersFile = filepath.Join(*modDir, client.PlayersFileName)
+		}
+	}
 	if mode == "host" {
 		st, err := client.CreateRoom(ctx, hc, *relayURL, nil)
 		if err != nil {
@@ -190,23 +203,29 @@ func main() {
 		} else {
 			playersFile = filepath.Join(*modDir, client.PlayersFileName)
 		}
+	} else if mode == "join" {
+		*modDir = "" // only the host writes the player list
+	}
+	if playersFile == "" {
+		*modDir = ""
 	}
 
 	c, err := client.New(client.Config{
 		Relay: *relayURL, Room: *room, Me: *me, Name: *name, HUDFile: *hudFile,
 		SavesDir: *saves, Pattern: re, HTTP: hc, Log: logf,
-		PlayersFile: playersFile,
+		PlayersFile:  playersFile,
+		LabelVisible: func() bool { return *overlayAlways || overlay.GameFocused() },
 		OnMyTurn: func(st relay.State, path string) {
 			name := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "save_"), ".sav")
-			logf("YOUR TURN. %s has finished.", st.From)
+			logf("YOUR TURN. %s has finished.", client.PlayerLabel(st, st.From))
 			logf("In the game: Load Game (the pause menu has it too), choose \"%s\", answer No, then press End Turn.", name)
-			notify("Your turn", st.From+" has finished. Load \""+name+"\" and press End Turn.")
+			notify("Your turn", client.PlayerLabel(st, st.From)+" has finished. Load \""+name+"\", answer No and press End Turn.")
 		},
 	})
 	if err != nil {
 		fatal(err)
 	}
-	saveSession(session{Relay: *relayURL, Room: *room, Me: *me, Name: *name, Saves: *saves})
+	saveSession(session{Relay: *relayURL, Room: *room, Me: *me, Name: *name, Saves: *saves, ModDir: *modDir})
 	feed := ""
 	if *status != "off" {
 		// Local only: the page shows the room code.
@@ -223,14 +242,15 @@ func main() {
 	}
 	if *showOverlay {
 		err := overlay.Run(ctx, overlay.Source{
-			Text:      func() string { t, _ := c.HUD(); return t },
-			Highlight: func() bool { _, mine := c.HUD(); return mine },
-			FeedURL:   feed,
+			Text:         func() string { t, _ := c.HUD(); return t },
+			Highlight:    func() bool { _, mine := c.HUD(); return mine },
+			FeedURL:      feed,
+			OnlyOverGame: !*overlayAlways,
 		})
 		if err != nil {
 			logf("On-screen label not shown: %v", err)
 		} else {
-			logf("On-screen label is on. It sits above windowed and borderless games.")
+			logf("On-screen label is on. It shows while the game is the window in front.")
 		}
 	}
 	logf("Playing %s. Watching %s", *me, *saves)

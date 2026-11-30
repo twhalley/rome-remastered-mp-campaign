@@ -27,6 +27,7 @@ type statusView struct {
 	Room      string         `json:"-"` // the room code is a credential: page only
 	You       string         `json:"you"`
 	Players   []statusPlayer `json:"players"`
+	Show      bool           `json:"show"` // false while the label should stay hidden
 	Headline  string         `json:"headline"`
 	Detail    string         `json:"detail"`
 	MyTurn    bool           `json:"myTurn"`
@@ -47,16 +48,21 @@ func (p statusPlayer) Label() string {
 	return p.Name + " (" + p.Faction + ")"
 }
 
-// who names the player of a faction for a sentence: "Tom (Gaul)" or "Gaul".
-func who(st Status, faction string) string {
-	return statusPlayer{Name: st.Room.Names[faction], Faction: FactionName(faction)}.Label()
+// PlayerLabel names the player of a faction: "Tom (Gaul)", or "Gaul".
+func PlayerLabel(room relay.State, faction string) string {
+	return statusPlayer{Name: room.Names[faction], Faction: FactionName(faction)}.Label()
 }
+
+func who(st Status, faction string) string { return PlayerLabel(st.Room, faction) }
 
 // HUDText is the status as a few short lines of plain text, for an overlay
 // drawn inside the game (MangoHud reads it from a file).
 func HUDText(v statusView) string {
 	var b strings.Builder
 	b.WriteString(v.Headline + "\n")
+	if v.Detail != "" {
+		b.WriteString(v.Detail + "\n")
+	}
 	for _, p := range v.Players {
 		line := p.Label()
 		if p.You {
@@ -94,17 +100,17 @@ func view(st Status, now time.Time) statusView {
 	switch {
 	case !st.Room.Locked && len(st.Room.Humans) < 2:
 		v.Headline = "Waiting for other players to join"
-		v.Detail = "Give them the room code."
+		v.Detail = "Give them the room code from the helper window."
 	case !st.Room.Locked:
 		v.Headline = "Ready to start"
-		v.Detail = "The host can start a new Multiplayer Campaign. The first player to end a turn fixes the list of players."
+		v.Detail = "Host: New Game, then Multiplayer Campaign. Everyone else: wait for your turn."
 	case turn == st.Me:
 		v.MyTurn = true
 		v.Headline = "Your turn: " + FactionName(st.Me)
-		v.Detail = who(st, st.Room.From) + " finished at " + st.Room.Updated.Local().Format("15:04") + ". Load the save the helper named, answer No, then press End Turn."
+		v.Detail = "Load \"" + ReceivedLabel(st.Room.Name) + "\", answer No, then press End Turn."
 	default:
 		v.Headline = "Waiting for " + who(st, turn)
-		v.Detail = who(st, st.Room.From) + " finished at " + st.Room.Updated.Local().Format("15:04") + "."
+		v.Detail = who(st, st.Room.From) + " finished at " + st.Room.Updated.Local().Format("15:04") + ". Nothing to do until your turn."
 	}
 	return v
 }
@@ -135,6 +141,13 @@ dd{margin:0;overflow-wrap:anywhere}
 <dl><dt>Relay</dt><dd>{{.Relay}}</dd><dt>Room</dt><dd>{{.Room}}</dd><dt>You</dt><dd>{{.You}}</dd>{{if .Checked}}<dt>Checked</dt><dd>{{.Checked}}</dd>{{end}}</dl>
 </body></html>`))
 
+// ReceivedLabel is how a save sent by another player appears in the game's load
+// list, given its file name on their machine.
+func ReceivedLabel(name string) string {
+	base := strings.TrimSuffix(strings.TrimPrefix(name, "save_"), ".sav")
+	return strings.TrimSuffix(strings.TrimPrefix(ReceivedPrefix, "save_"), " ") + " " + base
+}
+
 // HUD returns the status as short plain lines and whether it is this player's
 // turn, for an on-screen label.
 func (c *Client) HUD() (text string, myTurn bool) {
@@ -148,6 +161,7 @@ func (c *Client) HUD() (text string, myTurn bool) {
 func (c *Client) StatusHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		v := view(c.Status(), time.Now())
+		v.Show = c.cfg.LabelVisible == nil || c.cfg.LabelVisible()
 		w.Header().Set("Cache-Control", "no-store")
 		switch r.URL.Path {
 		case "/":

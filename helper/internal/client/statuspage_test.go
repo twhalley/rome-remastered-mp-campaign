@@ -28,8 +28,10 @@ func TestStatusViewFollowsTheRoom(t *testing.T) {
 	}
 
 	mine := base
-	mine.Room = relay.State{Humans: []string{"gauls", "germans"}, Locked: true, From: "germans", Next: "gauls", Updated: now}
-	if v := view(mine, now); !v.MyTurn || v.Headline != "Your turn: Gaul" || !v.Players[0].Turn {
+	mine.Room = relay.State{Humans: []string{"gauls", "germans"}, Locked: true, From: "germans", Next: "gauls", Updated: now,
+		Name: "save_Autosave   Germania   Turn 3 End.sav"}
+	if v := view(mine, now); !v.MyTurn || v.Headline != "Your turn: Gaul" || !v.Players[0].Turn ||
+		!strings.Contains(v.Detail, `Load "MP Autosave   Germania   Turn 3 End"`) {
 		t.Fatalf("my turn: %+v", v)
 	}
 

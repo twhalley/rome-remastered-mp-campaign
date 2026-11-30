@@ -41,7 +41,7 @@ While it runs, the helper serves a status page on your own machine at <http://12
 
 ### On-screen label
 
-Start the helper with `-overlay` and it shows the same facts as a small label at the top of the screen, over the game: whose turn it is, the players by name and faction, and whether it is connected. Clicks pass through it. Nothing is injected into the game.
+Start the helper with `-overlay` and it shows a small label at the top of the screen, over the game: whose turn it is, what to do next (for example which save to load), the players by name and faction, and whether it is connected. Clicks pass through it. It shows only while the game is the window in front, so it disappears when you switch away or minimise the game; `-overlay-always` keeps it up. Nothing is injected into the game.
 
 - **Windows:** the helper draws the label itself as an always-on-top window. Tested under Wine over the full-screen game, not yet on real Windows. It will sit above a windowed or borderless game; a game in exclusive full-screen mode may cover it.
 - **Linux:** the helper starts the desktop's QML runtime (`qml6`) with a built-in label. It needs a Wayland desktop with layer shell (KDE Plasma 6, Sway, Hyprland) and the `layer-shell-qt` QML module. Tested on KDE Plasma 6.
@@ -49,7 +49,8 @@ Start the helper with `-overlay` and it shows the same facts as a small label at
 
 Options:
 
-- `-overlay`: show the on-screen label.
+- `-overlay`: show the on-screen label while the game is in front.
+- `-overlay-always`: keep the label up whatever window is in front.
 - `-name NAME`: your name, shown to the other players beside your faction (up to 24 characters).
 - `-hud-file PATH`: also keep the status as a few lines of plain text in this file, for an overlay drawn inside the game.
 - `-status ADDR`: where the status page listens, or `off`. It shows the room code, so keep it on a local address.

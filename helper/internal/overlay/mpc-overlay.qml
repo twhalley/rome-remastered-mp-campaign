@@ -16,9 +16,10 @@ Window {
     property string feed: (Qt.application.arguments.length > 0
         && Qt.application.arguments[Qt.application.arguments.length - 1].startsWith("http"))
         ? Qt.application.arguments[Qt.application.arguments.length - 1] : "http://127.0.0.1:8644"
-    property var status: ({ connected: false, headline: "Helper not running", detail: "", players: [], relay: "", error: "" })
+    property var status: ({ connected: false, show: true, headline: "Helper not running", detail: "", players: [], relay: "", error: "" })
 
-    visible: true
+    // Hidden while another window is in front of the game or the game is minimised.
+    visible: root.status.show !== false
     color: "transparent"
     width: box.width + 24
     height: box.height + 24
@@ -38,7 +39,7 @@ Window {
             if (xhr.status === 200) {
                 try { root.status = JSON.parse(xhr.responseText); return } catch (e) {}
             }
-            root.status = { connected: false, headline: "Helper not running", detail: "", players: [], relay: "", error: "" }
+            root.status = { connected: false, show: false, headline: "Helper not running", detail: "", players: [], relay: "", error: "" }
         }
         xhr.open("GET", root.feed + "/status.json")
         xhr.send()
@@ -76,6 +77,12 @@ Window {
                     font.pixelSize: 18
                     font.bold: true
                 }
+            }
+            Text {
+                visible: text.length > 0
+                color: root.status.myTurn ? "#ece3d2" : "#c8bba6"
+                font.pixelSize: 14
+                text: root.status.detail || ""
             }
             Text {
                 visible: text.length > 0

@@ -15,6 +15,8 @@ type Source struct {
 	Highlight func() bool
 	// FeedURL is the helper's status address, for overlays that fetch it themselves.
 	FeedURL string
+	// OnlyOverGame hides the label unless the game is the window in front.
+	OnlyOverGame bool
 }
 
 // Run shows the label until ctx ends. It returns an error straight away if this

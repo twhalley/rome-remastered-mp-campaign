@@ -38,16 +38,18 @@ const ReceivedPrefix = "save_MP "
 
 // Config describes one player's helper.
 type Config struct {
-	Relay    string         // base URL of the relay
-	Room     string         // room code
-	Me       string         // this player's faction id, e.g. "gauls"
-	Name     string         // this player's name, shown to the others (optional)
-	HUDFile  string         // if set, a plain-text status kept up to date for an in-game overlay
-	SavesDir string         // the game's saves folder
-	Pattern  *regexp.Regexp // which files count as an end-of-turn save
-	Poll     time.Duration  // how often to look at the saves folder
-	HTTP     *http.Client
-	Log      func(format string, args ...any)
+	Relay   string // base URL of the relay
+	Room    string // room code
+	Me      string // this player's faction id, e.g. "gauls"
+	Name    string // this player's name, shown to the others (optional)
+	HUDFile string // if set, a plain-text status kept up to date for an in-game overlay
+	// LabelVisible, if set, says whether the on-screen label should show now.
+	LabelVisible func() bool
+	SavesDir     string         // the game's saves folder
+	Pattern      *regexp.Regexp // which files count as an end-of-turn save
+	Poll         time.Duration  // how often to look at the saves folder
+	HTTP         *http.Client
+	Log          func(format string, args ...any)
 	// OnMyTurn is called when a save for this player has been written to disk.
 	OnMyTurn func(st relay.State, path string)
 	// PlayersFile, if set, is kept up to date with the room's players until the
@@ -336,7 +338,7 @@ func (c *Client) CheckSaves(ctx context.Context, pending map[string]fileStamp) e
 		}
 		c.hashes[h] = true
 		c.lastSeq = st.Seq
-		c.cfg.Log("turn sent (%s, %d KB). Next to play: %s", name, len(data)/1024, st.Next)
+		c.cfg.Log("turn sent (%s, %d KB). Next to play: %s", name, len(data)/1024, PlayerLabel(st, st.Next))
 	}
 	return nil
 }
@@ -380,7 +382,7 @@ func (c *Client) Handle(ctx context.Context, st relay.State) error {
 	}
 	if st.Next != c.cfg.Me {
 		c.lastSeq = st.Seq
-		c.cfg.Log("%s finished their turn. Waiting for %s.", st.From, st.Next)
+		c.cfg.Log("%s finished their turn. Waiting for %s.", PlayerLabel(st, st.From), PlayerLabel(st, st.Next))
 		return nil
 	}
 	path, err := c.download(ctx, st)

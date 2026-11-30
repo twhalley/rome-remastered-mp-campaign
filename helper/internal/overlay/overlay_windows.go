@@ -37,6 +37,9 @@ var (
 	pFillRect         = user32.NewProc("FillRect")
 	pGetSystemMetrics = user32.NewProc("GetSystemMetrics")
 	pDestroyWindow    = user32.NewProc("DestroyWindow")
+	pGetForeground    = user32.NewProc("GetForegroundWindow")
+	pGetWindowText    = user32.NewProc("GetWindowTextW")
+	pIsWindowVisible  = user32.NewProc("IsWindowVisible")
 
 	pCreateFont       = gdi32.NewProc("CreateFontW")
 	pCreateSolidBrush = gdi32.NewProc("CreateSolidBrush")
@@ -106,6 +109,17 @@ type msg struct {
 	pt      struct{ x, y int32 }
 }
 
+// GameFocused reports whether the game is the window in front.
+func GameFocused() bool {
+	hwnd, _, _ := pGetForeground.Call()
+	if hwnd == 0 {
+		return false
+	}
+	buf := make([]uint16, 256)
+	n, _, _ := pGetWindowText.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	return isGameTitle(syscall.UTF16ToString(buf[:n]))
+}
+
 func rgb(r, g, b byte) uintptr { return uintptr(r) | uintptr(g)<<8 | uintptr(b)<<16 }
 
 // label is the one overlay window. Its fields are only touched on the window's
@@ -142,6 +156,14 @@ func measure(hdc, f uintptr, text string) (int32, int32) {
 // refresh re-reads the text and, if it changed, resizes the window to fit and
 // keeps it at the top centre of the screen, above everything.
 func (l *label) refresh() {
+	// Only over the game: hide while another window is in front or the game is minimised.
+	if l.src.OnlyOverGame && !GameFocused() {
+		pShowWindow.Call(l.hwnd, 0)
+		return
+	}
+	if vis, _, _ := pIsWindowVisible.Call(l.hwnd); vis == 0 {
+		pShowWindow.Call(l.hwnd, swShowNoActive)
+	}
 	text := strings.TrimRight(l.src.Text(), "\n")
 	hot := l.src.Highlight != nil && l.src.Highlight()
 	if text == l.shown && hot == l.shownHot {
