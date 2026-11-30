@@ -214,6 +214,7 @@ func main() {
 		Relay: *relayURL, Room: *room, Me: *me, Name: *name, HUDFile: *hudFile,
 		SavesDir: *saves, Pattern: re, HTTP: hc, Log: logf,
 		PlayersFile:  playersFile,
+		GameRunning:  func() bool { return overlay.GameRunning(*saves) },
 		LabelVisible: func() bool { return *overlayAlways || overlay.GameFocused() },
 		OnMyTurn: func(st relay.State, path string) {
 			name := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "save_"), ".sav")

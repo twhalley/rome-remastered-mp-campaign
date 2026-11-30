@@ -90,6 +90,8 @@ type State struct {
 	Size    int               `json:"size"`
 	SHA256  string            `json:"sha256"`
 	Updated time.Time         `json:"updated"`
+	// InGame lists the factions whose helper has lately reported the game open.
+	InGame []string `json:"inGame"`
 }
 
 type room struct {
@@ -97,6 +99,39 @@ type room struct {
 	save    []byte
 	changed chan struct{} // closed and replaced on every accepted upload
 	touched time.Time
+	inGame  map[string]time.Time // faction -> when its helper last reported the game open
+}
+
+// presenceTTL is how long a "game is open" report counts for.
+const presenceTTL = 30 * time.Second
+
+// snapshot is the room's state with the list of players now in the game.
+func (s *Server) snapshot(rm *room) State {
+	st := rm.state
+	st.InGame = []string{}
+	for _, f := range st.Humans {
+		if t, ok := rm.inGame[f]; ok && s.now().Sub(t) < presenceTTL {
+			st.InGame = append(st.InGame, f)
+		}
+	}
+	return st
+}
+
+// presence records ?me=FACTION&game=1 (or 0) from a player's helper.
+func presence(rm *room, r *http.Request, now time.Time) {
+	me := r.URL.Query().Get("me")
+	if NextHuman(rm.state.Humans, me) == "" {
+		return
+	}
+	switch r.URL.Query().Get("game") {
+	case "1":
+		if rm.inGame == nil {
+			rm.inGame = map[string]time.Time{}
+		}
+		rm.inGame[me] = now
+	case "0":
+		delete(rm.inGame, me)
+	}
 }
 
 // Options bound what the server will hold.
@@ -169,7 +204,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case len(parts) == 2 && r.Method == http.MethodPost:
 		s.create(w, r)
 	case len(parts) == 3 && r.Method == http.MethodGet:
-		s.get(w, parts[2])
+		s.get(w, r, parts[2])
 	case len(parts) == 4 && parts[3] == "join" && r.Method == http.MethodPost:
 		s.join(w, r, parts[2])
 	case len(parts) == 4 && parts[3] == "wait" && r.Method == http.MethodGet:
@@ -234,7 +269,7 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request, code string) {
 		if name != "" {
 			rm.state.Names[faction] = name
 		}
-		writeJSON(w, http.StatusOK, rm.state)
+		writeJSON(w, http.StatusOK, s.snapshot(rm))
 		return
 	}
 	if rm.state.Locked {
@@ -250,7 +285,7 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request, code string) {
 	if name != "" {
 		rm.state.Names[faction] = name
 	}
-	writeJSON(w, http.StatusOK, rm.state)
+	writeJSON(w, http.StatusOK, s.snapshot(rm))
 }
 
 // CleanName makes a player's chosen name safe to store and show: printable
@@ -294,11 +329,12 @@ func (s *Server) find(w http.ResponseWriter, code string) *room {
 	return rm
 }
 
-func (s *Server) get(w http.ResponseWriter, code string) {
+func (s *Server) get(w http.ResponseWriter, r *http.Request, code string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if rm := s.find(w, code); rm != nil {
-		writeJSON(w, http.StatusOK, rm.state)
+		presence(rm, r, s.now())
+		writeJSON(w, http.StatusOK, s.snapshot(rm))
 	}
 }
 
@@ -313,7 +349,7 @@ func (s *Server) wait(w http.ResponseWriter, r *http.Request, code string) {
 		return
 	}
 	if rm.state.Seq > after {
-		st := rm.state
+		st := s.snapshot(rm)
 		s.mu.Unlock()
 		writeJSON(w, http.StatusOK, st)
 		return
@@ -330,7 +366,7 @@ func (s *Server) wait(w http.ResponseWriter, r *http.Request, code string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if rm := s.find(w, code); rm != nil {
-		writeJSON(w, http.StatusOK, rm.state)
+		writeJSON(w, http.StatusOK, s.snapshot(rm))
 	}
 }
 
@@ -373,7 +409,7 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, code string) {
 	rm.state.Size, rm.state.SHA256, rm.state.Updated = len(body), hex.EncodeToString(sum[:]), s.now().UTC()
 	close(rm.changed)
 	rm.changed = make(chan struct{})
-	writeJSON(w, http.StatusOK, rm.state)
+	writeJSON(w, http.StatusOK, s.snapshot(rm))
 }
 
 func (s *Server) download(w http.ResponseWriter, code string) {

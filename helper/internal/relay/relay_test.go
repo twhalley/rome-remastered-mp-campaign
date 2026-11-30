@@ -269,3 +269,40 @@ func TestPlayerNamesAreKeptAndCleaned(t *testing.T) {
 		t.Fatalf("name not updated: %v", st.Names)
 	}
 }
+
+func TestPresenceIsReportedAndExpires(t *testing.T) {
+	srv := New(DefaultOptions())
+	now := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	srv.now = func() time.Time { return now }
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	room := createRoom(t, ts, "gauls", "germans")
+
+	state := func(query string) State {
+		t.Helper()
+		resp, err := http.Get(ts.URL + "/v1/rooms/" + room.Room + query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var st State
+		if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	if st := state("?me=gauls&game=1"); strings.Join(st.InGame, ",") != "gauls" {
+		t.Fatalf("after gauls report: %v", st.InGame)
+	}
+	state("?me=egypt&game=1") // not a player: ignored
+	if st := state("?me=germans&game=1"); strings.Join(st.InGame, ",") != "gauls,germans" {
+		t.Fatalf("both in: %v", st.InGame)
+	}
+	if st := state("?me=germans&game=0"); strings.Join(st.InGame, ",") != "gauls" {
+		t.Fatalf("germans left: %v", st.InGame)
+	}
+	now = now.Add(presenceTTL + time.Second)
+	if st := state(""); len(st.InGame) != 0 {
+		t.Fatalf("stale report should expire: %v", st.InGame)
+	}
+}

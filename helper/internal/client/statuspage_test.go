@@ -22,8 +22,16 @@ func TestStatusViewFollowsTheRoom(t *testing.T) {
 	}
 
 	ready := base
-	ready.Room = relay.State{Humans: []string{"gauls", "germans"}}
-	if v := view(ready, now); v.Headline != "Ready to start" || len(v.Players) != 2 || !v.Players[0].You {
+	ready.Room = relay.State{Humans: []string{"gauls", "germans"}, InGame: []string{"gauls"}}
+	if v := view(ready, now); v.Headline != "Waiting for everyone to open the game" || !strings.Contains(v.Detail, "yet: Germania.") || !v.Players[0].InGame {
+		t.Fatalf("one away: %+v", v)
+	}
+	ready.Room.InGame = nil // an older relay: presence unknown, nobody marked away
+	if v := view(ready, now); !strings.Contains(v.Headline, "ready to start") {
+		t.Fatalf("unknown presence: %+v", v)
+	}
+	ready.Room.InGame = []string{"gauls", "germans"}
+	if v := view(ready, now); v.Headline != "Everyone is in the game: ready to start" || len(v.Players) != 2 || !v.Players[0].You {
 		t.Fatalf("ready: %+v", v)
 	}
 
@@ -66,7 +74,7 @@ func TestStatusPageShowsPlayersAndSurvivesAnError(t *testing.T) {
 		t.Fatal(err)
 	}
 	gaul.c.note(relay.State{}, io.ErrUnexpectedEOF) // an error must not wipe what is known
-	gaul.c.note(relay.State{Room: room.Room, Humans: []string{"gauls", "germans"}}, nil)
+	gaul.c.note(relay.State{Room: room.Room, Humans: []string{"gauls", "germans"}, InGame: []string{"gauls", "germans"}}, nil)
 
 	page := httptest.NewServer(gaul.c.StatusHandler())
 	defer page.Close()
@@ -77,7 +85,7 @@ func TestStatusPageShowsPlayersAndSurvivesAnError(t *testing.T) {
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	html := string(body)
-	for _, want := range []string{"Connected to the relay", "Gaul", "Germania", "Ready to start", room.Room} {
+	for _, want := range []string{"Connected to the relay", "Gaul", "Germania", "ready to start", room.Room} {
 		if !strings.Contains(html, want) {
 			t.Errorf("page is missing %q", want)
 		}
@@ -88,7 +96,7 @@ func TestStatusPageShowsPlayersAndSurvivesAnError(t *testing.T) {
 	}
 	defer js.Body.Close()
 	data, _ := io.ReadAll(js.Body)
-	if !strings.Contains(string(data), `"headline":"Ready to start"`) || strings.Contains(string(data), room.Room) {
+	if !strings.Contains(string(data), `ready to start"`) || strings.Contains(string(data), room.Room) {
 		t.Errorf("status.json should carry the headline and not the room code: %s", data)
 	}
 	if resp2, _ := page.Client().Get(page.URL + "/other"); resp2.StatusCode != 404 {

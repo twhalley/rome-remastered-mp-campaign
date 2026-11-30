@@ -38,6 +38,7 @@ var (
 	pGetSystemMetrics = user32.NewProc("GetSystemMetrics")
 	pDestroyWindow    = user32.NewProc("DestroyWindow")
 	pGetForeground    = user32.NewProc("GetForegroundWindow")
+	pEnumWindows      = user32.NewProc("EnumWindows")
 	pGetWindowText    = user32.NewProc("GetWindowTextW")
 	pIsWindowVisible  = user32.NewProc("IsWindowVisible")
 
@@ -107,6 +108,22 @@ type msg struct {
 	lParam  uintptr
 	time    uint32
 	pt      struct{ x, y int32 }
+}
+
+// GameRunning reports whether the game's main window exists.
+func GameRunning(string) bool {
+	found := false
+	cb := syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
+		buf := make([]uint16, 256)
+		n, _, _ := pGetWindowText.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+		if isGameTitle(syscall.UTF16ToString(buf[:n])) {
+			found = true
+			return 0
+		}
+		return 1
+	})
+	pEnumWindows.Call(cb, 0)
+	return found
 }
 
 // GameFocused reports whether the game is the window in front.

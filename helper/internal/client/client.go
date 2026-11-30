@@ -56,6 +56,9 @@ type Config struct {
 	// campaign starts. The host sets it to the mod's players file so that a new
 	// campaign begins with the human factions already chosen.
 	PlayersFile string
+	// GameRunning, if set, says whether this player's game is open. It is passed
+	// on to the room so the others can see who is at the keyboard.
+	GameRunning func() bool
 }
 
 // PlayersFileName is the script fragment the mod includes at campaign start.
@@ -223,7 +226,15 @@ func (c *Client) roomURL(suffix string) string {
 
 // State fetches the room's current state.
 func (c *Client) State(ctx context.Context) (relay.State, error) {
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.roomURL(""), nil)
+	suffix := ""
+	if c.cfg.GameRunning != nil {
+		game := "0"
+		if c.cfg.GameRunning() {
+			game = "1"
+		}
+		suffix = "?" + url.Values{"me": {c.cfg.Me}, "game": {game}}.Encode()
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.roomURL(suffix), nil)
 	st, err := doState(c.cfg.HTTP, req)
 	c.note(st, err)
 	return st, err
@@ -447,6 +458,19 @@ func (c *Client) Run(ctx context.Context) error {
 
 	if c.cfg.PlayersFile != "" {
 		go c.Lobby(ctx, 2*time.Second)
+	}
+
+	if c.cfg.GameRunning != nil {
+		// Tell the room whether the game is open, and learn who else is in.
+		go func() {
+			for ctx.Err() == nil {
+				_, _ = c.State(ctx)
+				select {
+				case <-ctx.Done():
+				case <-time.After(5 * time.Second):
+				}
+			}
+		}()
 	}
 
 	errs := make(chan error, 1)

@@ -93,7 +93,7 @@ Window {
                     for (var i = 0; i < root.status.players.length; i++) {
                         var p = root.status.players[i]
                         var label = p.name ? p.name + " (" + p.faction + ")" : p.faction
-                        names.push(label + (p.you ? " - you" : "") + (p.turn ? " ◀" : ""))
+                        names.push(label + (p.you ? " - you" : "") + (p.inGame === false ? " (away)" : "") + (p.turn ? " ◀" : ""))
                     }
                     return names.join("   ·   ")
                 }

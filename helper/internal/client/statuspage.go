@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,6 +39,7 @@ type statusPlayer struct {
 	Faction string `json:"faction"` // the faction's display name
 	You     bool   `json:"you"`
 	Turn    bool   `json:"turn"`
+	InGame  bool   `json:"inGame"` // their helper reports the game open
 }
 
 // Label is how a player is written in a list: "Tom (Gaul)", or "Gaul".
@@ -51,6 +53,12 @@ func (p statusPlayer) Label() string {
 // PlayerLabel names the player of a faction: "Tom (Gaul)", or "Gaul".
 func PlayerLabel(room relay.State, faction string) string {
 	return statusPlayer{Name: room.Names[faction], Faction: FactionName(faction)}.Label()
+}
+
+// inGame reports whether a player's game is open. An older relay does not say
+// (the list is absent), and then nobody is shown as away.
+func inGame(room relay.State, faction string) bool {
+	return room.InGame == nil || slices.Contains(room.InGame, faction)
 }
 
 func who(st Status, faction string) string { return PlayerLabel(st.Room, faction) }
@@ -67,6 +75,9 @@ func HUDText(v statusView) string {
 		line := p.Label()
 		if p.You {
 			line += " - you"
+		}
+		if !p.InGame {
+			line += " - not in the game"
 		}
 		if p.Turn {
 			line = "> " + line
@@ -94,15 +105,23 @@ func view(st Status, now time.Time) statusView {
 		v.Checked = fmt.Sprintf("%d seconds ago", int(now.Sub(st.LastOK).Seconds()))
 	}
 	turn := st.Room.Next // empty until the first turn has been sent
+	var away []string    // players whose game is not open
 	for _, f := range st.Room.Humans {
-		v.Players = append(v.Players, statusPlayer{Name: st.Room.Names[f], Faction: FactionName(f), You: f == st.Me, Turn: f == turn})
+		in := inGame(st.Room, f)
+		if !in {
+			away = append(away, who(st, f))
+		}
+		v.Players = append(v.Players, statusPlayer{Name: st.Room.Names[f], Faction: FactionName(f), You: f == st.Me, Turn: f == turn, InGame: in})
 	}
 	switch {
 	case !st.Room.Locked && len(st.Room.Humans) < 2:
 		v.Headline = "Waiting for other players to join"
 		v.Detail = "Give them the room code from the helper window."
+	case !st.Room.Locked && len(away) > 0:
+		v.Headline = "Waiting for everyone to open the game"
+		v.Detail = "Not in the game yet: " + strings.Join(away, ", ") + ". Host: start the campaign once everyone is in."
 	case !st.Room.Locked:
-		v.Headline = "Ready to start"
+		v.Headline = "Everyone is in the game: ready to start"
 		v.Detail = "Host: New Game, then Multiplayer Campaign. Everyone else: wait for your turn."
 	case turn == st.Me:
 		v.MyTurn = true
@@ -111,6 +130,9 @@ func view(st Status, now time.Time) statusView {
 	default:
 		v.Headline = "Waiting for " + who(st, turn)
 		v.Detail = who(st, st.Room.From) + " finished at " + st.Room.Updated.Local().Format("15:04") + ". Nothing to do until your turn."
+		if !inGame(st.Room, turn) {
+			v.Detail = who(st, turn) + " is not in the game right now. " + v.Detail
+		}
 	}
 	return v
 }
@@ -137,7 +159,7 @@ dd{margin:0;overflow-wrap:anywhere}
 <p class="conn {{if .Connected}}ok{{else}}bad{{end}}">{{if .Connected}}Connected to the relay{{else}}Not connected{{end}}{{if .Error}}: {{.Error}}{{end}}</p>
 <h1>{{.Headline}}</h1>
 <p>{{.Detail}}</p>
-<table>{{range .Players}}<tr{{if .Turn}} class="turn"{{end}}><td>{{.Label}}</td><td>{{if .Turn}}to play{{end}}{{if and .Turn .You}}, {{end}}{{if .You}}you{{end}}</td></tr>{{end}}</table>
+<table>{{range .Players}}<tr{{if .Turn}} class="turn"{{end}}><td>{{.Label}}{{if not .InGame}} <small>(not in the game)</small>{{end}}</td><td>{{if .Turn}}to play{{end}}{{if and .Turn .You}}, {{end}}{{if .You}}you{{end}}</td></tr>{{end}}</table>
 <dl><dt>Relay</dt><dd>{{.Relay}}</dd><dt>Room</dt><dd>{{.Room}}</dd><dt>You</dt><dd>{{.You}}</dd>{{if .Checked}}<dt>Checked</dt><dd>{{.Checked}}</dd>{{end}}</dl>
 </body></html>`))
 

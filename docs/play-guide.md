@@ -21,7 +21,7 @@ In the game's launcher, open the Mod Manager and tick "Multiplayer Campaign". Le
    ```
    mpc-helper host -relay http://RELAY:8643 -me gauls -name Tom
    ```
-   It prints a room code. Send it to the other players and wait until the helper lists everyone under "players in the room".
+   It prints a room code. Send it to the other players and wait until the helper lists everyone under "players in the room". The label and the status page also show who has the game open: start the campaign once nobody is marked "not in the game", so that everyone is at the keyboard.
 2. In the game choose **New Game**, then **Multiplayer Campaign**, and start it. The Julii are the only choice on that screen whoever you are playing.
 3. The game already knows who is playing: one "Multiplayer campaign ready" message appears (press End Turn to open it).
 4. If nobody plays the Julii, press End Turn once more. The game moves on to the first human faction.
