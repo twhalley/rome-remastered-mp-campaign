@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/twhalley/rome-remastered-mp-campaign/helper/internal/relay"
@@ -32,9 +33,48 @@ type statusView struct {
 }
 
 type statusPlayer struct {
-	Name string `json:"name"`
-	You  bool   `json:"you"`
-	Turn bool   `json:"turn"`
+	Name    string `json:"name"`    // the player's own name, if they gave one
+	Faction string `json:"faction"` // the faction's display name
+	You     bool   `json:"you"`
+	Turn    bool   `json:"turn"`
+}
+
+// Label is how a player is written in a list: "Tom (Gaul)", or "Gaul".
+func (p statusPlayer) Label() string {
+	if p.Name == "" {
+		return p.Faction
+	}
+	return p.Name + " (" + p.Faction + ")"
+}
+
+// who names the player of a faction for a sentence: "Tom (Gaul)" or "Gaul".
+func who(st Status, faction string) string {
+	return statusPlayer{Name: st.Room.Names[faction], Faction: FactionName(faction)}.Label()
+}
+
+// HUDText is the status as a few short lines of plain text, for an overlay
+// drawn inside the game (MangoHud reads it from a file).
+func HUDText(v statusView) string {
+	var b strings.Builder
+	b.WriteString(v.Headline + "\n")
+	for _, p := range v.Players {
+		line := p.Label()
+		if p.You {
+			line += " - you"
+		}
+		if p.Turn {
+			line = "> " + line
+		} else {
+			line = "  " + line
+		}
+		b.WriteString(line + "\n")
+	}
+	if v.Connected {
+		b.WriteString("Connected: " + strings.TrimPrefix(strings.TrimPrefix(v.Relay, "https://"), "http://") + "\n")
+	} else {
+		b.WriteString("NOT CONNECTED\n")
+	}
+	return b.String()
 }
 
 // view turns a snapshot into what the page shows. now is passed in for tests.
@@ -49,7 +89,7 @@ func view(st Status, now time.Time) statusView {
 	}
 	turn := st.Room.Next // empty until the first turn has been sent
 	for _, f := range st.Room.Humans {
-		v.Players = append(v.Players, statusPlayer{Name: FactionName(f), You: f == st.Me, Turn: f == turn})
+		v.Players = append(v.Players, statusPlayer{Name: st.Room.Names[f], Faction: FactionName(f), You: f == st.Me, Turn: f == turn})
 	}
 	switch {
 	case !st.Room.Locked && len(st.Room.Humans) < 2:
@@ -61,10 +101,10 @@ func view(st Status, now time.Time) statusView {
 	case turn == st.Me:
 		v.MyTurn = true
 		v.Headline = "Your turn: " + FactionName(st.Me)
-		v.Detail = FactionName(st.Room.From) + " finished at " + st.Room.Updated.Local().Format("15:04") + ". Load the save the helper named, answer No, then press End Turn."
+		v.Detail = who(st, st.Room.From) + " finished at " + st.Room.Updated.Local().Format("15:04") + ". Load the save the helper named, answer No, then press End Turn."
 	default:
-		v.Headline = "Waiting for " + FactionName(turn)
-		v.Detail = FactionName(st.Room.From) + " finished at " + st.Room.Updated.Local().Format("15:04") + "."
+		v.Headline = "Waiting for " + who(st, turn)
+		v.Detail = who(st, st.Room.From) + " finished at " + st.Room.Updated.Local().Format("15:04") + "."
 	}
 	return v
 }
@@ -91,7 +131,7 @@ dd{margin:0;overflow-wrap:anywhere}
 <p class="conn {{if .Connected}}ok{{else}}bad{{end}}">{{if .Connected}}Connected to the relay{{else}}Not connected{{end}}{{if .Error}}: {{.Error}}{{end}}</p>
 <h1>{{.Headline}}</h1>
 <p>{{.Detail}}</p>
-<table>{{range .Players}}<tr{{if .Turn}} class="turn"{{end}}><td>{{.Name}}</td><td>{{if .Turn}}to play{{end}}{{if and .Turn .You}}, {{end}}{{if .You}}you{{end}}</td></tr>{{end}}</table>
+<table>{{range .Players}}<tr{{if .Turn}} class="turn"{{end}}><td>{{.Label}}</td><td>{{if .Turn}}to play{{end}}{{if and .Turn .You}}, {{end}}{{if .You}}you{{end}}</td></tr>{{end}}</table>
 <dl><dt>Relay</dt><dd>{{.Relay}}</dd><dt>Room</dt><dd>{{.Room}}</dd><dt>You</dt><dd>{{.You}}</dd>{{if .Checked}}<dt>Checked</dt><dd>{{.Checked}}</dd>{{end}}</dl>
 </body></html>`))
 

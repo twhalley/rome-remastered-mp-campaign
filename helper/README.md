@@ -24,13 +24,13 @@ Two consequences worth knowing:
 The host opens a room:
 
 ```
-mpc-helper host -relay https://RELAY -me gauls
+mpc-helper host -relay https://RELAY -me gauls -name Tom
 ```
 
 It prints a room code. Everyone else joins with it:
 
 ```
-mpc-helper join -relay https://RELAY -room CODE -me germans
+mpc-helper join -relay https://RELAY -room CODE -me germans -name Anna
 ```
 
 The host's helper lists the players as they join and writes them into the mod (`mpc_players.txt` in the mod's campaign folder), so a new Multiplayer Campaign starts with the human factions already set and no setup questions. The list is fixed when the first turn is sent; after that only those factions can connect.
@@ -51,6 +51,8 @@ It needs a Wayland desktop with layer shell (KDE Plasma 6, Sway, Hyprland) and t
 
 Options:
 
+- `-name NAME`: your name, shown to the other players beside your faction (up to 24 characters).
+- `-hud-file PATH`: also keep the status as a few lines of plain text in this file, for an overlay drawn inside the game.
 - `-status ADDR`: where the status page listens, or `off`. It shows the room code, so keep it on a local address.
 
 - `-saves DIR`: the game's saves folder. Only the Linux default has been checked against a real install.

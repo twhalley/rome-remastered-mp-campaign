@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // Factions lists the playable factions of the Imperial Campaign in turn order.
@@ -78,16 +79,17 @@ func NextHuman(humans []string, from string) string {
 
 // State is what a client learns about a room.
 type State struct {
-	Room    string    `json:"room"`
-	Humans  []string  `json:"humans"` // the players' factions, in turn order
-	Locked  bool      `json:"locked"` // true once the campaign has begun: no new players
-	Seq     int       `json:"seq"`    // number of saves accepted so far
-	From    string    `json:"from"`   // faction that uploaded the current save
-	Next    string    `json:"next"`   // faction that should load it
-	Name    string    `json:"name"`   // file name of the save on the uploader's machine
-	Size    int       `json:"size"`
-	SHA256  string    `json:"sha256"`
-	Updated time.Time `json:"updated"`
+	Room    string            `json:"room"`
+	Humans  []string          `json:"humans"` // the players' factions, in turn order
+	Names   map[string]string `json:"names"`  // faction -> the name its player chose
+	Locked  bool              `json:"locked"` // true once the campaign has begun: no new players
+	Seq     int               `json:"seq"`    // number of saves accepted so far
+	From    string            `json:"from"`   // faction that uploaded the current save
+	Next    string            `json:"next"`   // faction that should load it
+	Name    string            `json:"name"`   // file name of the save on the uploader's machine
+	Size    int               `json:"size"`
+	SHA256  string            `json:"sha256"`
+	Updated time.Time         `json:"updated"`
 }
 
 type room struct {
@@ -212,7 +214,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	if humans == nil {
 		humans = []string{}
 	}
-	rm := &room{state: State{Room: code, Humans: humans}, changed: make(chan struct{}), touched: s.now()}
+	rm := &room{state: State{Room: code, Humans: humans, Names: map[string]string{}}, changed: make(chan struct{}), touched: s.now()}
 	s.rooms[code] = rm
 	writeJSON(w, http.StatusCreated, rm.state)
 }
@@ -221,6 +223,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 // faction already in the room is always allowed, so a helper can reconnect.
 func (s *Server) join(w http.ResponseWriter, r *http.Request, code string) {
 	faction := r.URL.Query().Get("faction")
+	name := CleanName(r.URL.Query().Get("name"))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rm := s.find(w, code)
@@ -228,6 +231,9 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request, code string) {
 		return
 	}
 	if NextHuman(rm.state.Humans, faction) != "" {
+		if name != "" {
+			rm.state.Names[faction] = name
+		}
 		writeJSON(w, http.StatusOK, rm.state)
 		return
 	}
@@ -241,7 +247,36 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request, code string) {
 		return
 	}
 	rm.state.Humans = humans
+	if name != "" {
+		rm.state.Names[faction] = name
+	}
 	writeJSON(w, http.StatusOK, rm.state)
+}
+
+// CleanName makes a player's chosen name safe to store and show: printable
+// characters only, single spaces, at most 24 characters.
+func CleanName(in string) string {
+	var out []rune
+	space := false
+	for _, r := range strings.TrimSpace(in) {
+		switch {
+		case unicode.IsSpace(r):
+			space = true
+		case unicode.IsPrint(r):
+			if space && len(out) > 0 {
+				out = append(out, ' ')
+			}
+			space = false
+			out = append(out, r)
+		}
+		if len(out) >= 24 {
+			break
+		}
+	}
+	if len(out) > 24 {
+		out = out[:24]
+	}
+	return string(out)
 }
 
 // find returns the room, or writes the error. Callers hold s.mu.

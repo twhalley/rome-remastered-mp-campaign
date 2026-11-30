@@ -85,7 +85,8 @@ Window {
                     var names = []
                     for (var i = 0; i < root.status.players.length; i++) {
                         var p = root.status.players[i]
-                        names.push(p.name + (p.you ? " (you)" : "") + (p.turn ? " ◀" : ""))
+                        var label = p.name ? p.name + " (" + p.faction + ")" : p.faction
+                        names.push(label + (p.you ? " - you" : "") + (p.turn ? " ◀" : ""))
                     }
                     return names.join("   ·   ")
                 }

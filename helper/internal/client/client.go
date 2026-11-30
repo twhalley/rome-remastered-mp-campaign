@@ -41,6 +41,8 @@ type Config struct {
 	Relay    string         // base URL of the relay
 	Room     string         // room code
 	Me       string         // this player's faction id, e.g. "gauls"
+	Name     string         // this player's name, shown to the others (optional)
+	HUDFile  string         // if set, a plain-text status kept up to date for an in-game overlay
 	SavesDir string         // the game's saves folder
 	Pattern  *regexp.Regexp // which files count as an end-of-turn save
 	Poll     time.Duration  // how often to look at the saves folder
@@ -100,6 +102,7 @@ type Client struct {
 	room     relay.State
 	lastOK   time.Time
 	lastErr  string
+	lastHUD  string
 }
 
 // Status is a snapshot of the helper's view of the room.
@@ -119,7 +122,7 @@ func (c *Client) Status() Status {
 }
 
 // note records the outcome of a relay request for the status page.
-func (c *Client) note(st relay.State, err error) {
+func (c *Client) record(st relay.State, err error) {
 	c.statusMu.Lock()
 	defer c.statusMu.Unlock()
 	if err != nil {
@@ -127,6 +130,31 @@ func (c *Client) note(st relay.State, err error) {
 		return
 	}
 	c.room, c.lastOK, c.lastErr = st, time.Now(), ""
+}
+
+// note records a relay result and refreshes the overlay text.
+func (c *Client) note(st relay.State, err error) {
+	c.record(st, err)
+	c.writeHUD()
+}
+
+// writeHUD refreshes the overlay text file if its content has changed.
+func (c *Client) writeHUD() {
+	if c.cfg.HUDFile == "" {
+		return
+	}
+	text := HUDText(view(c.Status(), time.Now()))
+	c.statusMu.Lock()
+	same := text == c.lastHUD
+	c.lastHUD = text
+	c.statusMu.Unlock()
+	if same {
+		return
+	}
+	tmp := c.cfg.HUDFile + ".part"
+	if os.WriteFile(tmp, []byte(text), 0o644) == nil {
+		_ = os.Rename(tmp, c.cfg.HUDFile)
+	}
 }
 
 type fileStamp struct {
@@ -202,7 +230,11 @@ func (c *Client) State(ctx context.Context) (relay.State, error) {
 // Join registers this player's faction with the room. It is refused only if
 // the campaign has already started without that faction.
 func (c *Client) Join(ctx context.Context) (relay.State, error) {
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.roomURL("/join?faction="+url.QueryEscape(c.cfg.Me)), nil)
+	q := url.Values{"faction": {c.cfg.Me}}
+	if c.cfg.Name != "" {
+		q.Set("name", c.cfg.Name)
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.roomURL("/join?"+q.Encode()), nil)
 	st, err := doState(c.cfg.HTTP, req)
 	c.note(st, err)
 	return st, err

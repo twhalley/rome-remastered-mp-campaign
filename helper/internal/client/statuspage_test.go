@@ -35,7 +35,12 @@ func TestStatusViewFollowsTheRoom(t *testing.T) {
 
 	theirs := base
 	theirs.Room = relay.State{Humans: []string{"gauls", "germans"}, Locked: true, From: "gauls", Next: "germans", Updated: now}
-	if v := view(theirs, now); v.MyTurn || v.Headline != "Waiting for Germania" || !v.Players[1].Turn {
+	theirs.Room.Names = map[string]string{"germans": "Anna"}
+	v := view(theirs, now)
+	if hud := HUDText(v); !strings.Contains(hud, "> Anna (Germania)") || !strings.Contains(hud, "  Gaul - you") || !strings.Contains(hud, "Connected: relay") {
+		t.Fatalf("overlay text:\n%s", hud)
+	}
+	if v.MyTurn || v.Headline != "Waiting for Anna (Germania)" || !v.Players[1].Turn {
 		t.Fatalf("their turn: %+v", v)
 	}
 

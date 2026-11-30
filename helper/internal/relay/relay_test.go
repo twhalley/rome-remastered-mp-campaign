@@ -245,3 +245,27 @@ func TestLobbyFillsUpThenLocksOnFirstTurn(t *testing.T) {
 		t.Fatalf("reconnect: %s", resp.Status)
 	}
 }
+
+func TestPlayerNamesAreKeptAndCleaned(t *testing.T) {
+	ts := newTestServer(t, DefaultOptions())
+	st := createRoom(t, ts)
+	base := ts.URL + "/v1/rooms/" + st.Room
+
+	postJoin(t, base, "gauls&name=Tom")
+	_, st = postJoin(t, base, "germans&name=%20%20A%0Avery%09%20long%20name%20that%20goes%20on%20and%20on%20")
+	if st.Names["gauls"] != "Tom" {
+		t.Fatalf("names: %v", st.Names)
+	}
+	if got := st.Names["germans"]; got != "A very long name that go" || len([]rune(got)) > 24 {
+		t.Fatalf("cleaned name = %q", got)
+	}
+	// Reconnecting without a name keeps the old one; with a name it changes.
+	_, st = postJoin(t, base, "gauls")
+	if st.Names["gauls"] != "Tom" {
+		t.Fatalf("name lost on reconnect: %v", st.Names)
+	}
+	_, st = postJoin(t, base, "gauls&name=Thomas")
+	if st.Names["gauls"] != "Thomas" {
+		t.Fatalf("name not updated: %v", st.Names)
+	}
+}

@@ -45,6 +45,7 @@ type session struct {
 	Relay string `json:"relay"`
 	Room  string `json:"room"`
 	Me    string `json:"me"`
+	Name  string `json:"name"`
 	Saves string `json:"saves"`
 }
 
@@ -81,8 +82,8 @@ func saveSession(s session) {
 func usage() {
 	fmt.Fprint(os.Stderr, `mpc-helper passes the campaign save between players.
 
-  mpc-helper host -relay URL -me FACTION              open a room
-  mpc-helper join -relay URL -room CODE -me FACTION   join one
+  mpc-helper host -relay URL -me FACTION -name NAME              open a room
+  mpc-helper join -relay URL -room CODE -me FACTION -name NAME   join one
   mpc-helper                                          carry on with your last room
 
 Factions: `+strings.Join(relay.Factions, ", ")+`
@@ -123,6 +124,8 @@ func main() {
 	relayURL := fs.String("relay", "", "relay address, e.g. https://relay.example")
 	room := fs.String("room", "", "room code (join)")
 	me := fs.String("me", "", "your faction")
+	name := fs.String("name", "", "your name, shown to the other players")
+	hudFile := fs.String("hud-file", "", "keep a plain-text status in this file, for an in-game overlay such as MangoHud")
 	saves := fs.String("saves", "", "the game's saves folder (default: found from the game's usual location)")
 	modDir := fs.String("mod-campaign-dir", "", "the mod's campaign folder, where the host's player list is written")
 	status := fs.String("status", "127.0.0.1:8644", "address of the local status page, or \"off\"")
@@ -135,6 +138,9 @@ func main() {
 			usage()
 		}
 		*relayURL, *room, *me = s.Relay, s.Room, s.Me
+		if *name == "" {
+			*name = s.Name
+		}
 		if *saves == "" {
 			*saves = s.Saves
 		}
@@ -185,7 +191,8 @@ func main() {
 	}
 
 	c, err := client.New(client.Config{
-		Relay: *relayURL, Room: *room, Me: *me, SavesDir: *saves, Pattern: re, HTTP: hc, Log: logf,
+		Relay: *relayURL, Room: *room, Me: *me, Name: *name, HUDFile: *hudFile,
+		SavesDir: *saves, Pattern: re, HTTP: hc, Log: logf,
 		PlayersFile: playersFile,
 		OnMyTurn: func(st relay.State, path string) {
 			name := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "save_"), ".sav")
@@ -197,7 +204,7 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	saveSession(session{Relay: *relayURL, Room: *room, Me: *me, Saves: *saves})
+	saveSession(session{Relay: *relayURL, Room: *room, Me: *me, Name: *name, Saves: *saves})
 	if *status != "off" {
 		// Local only: the page shows the room code.
 		ln, err := net.Listen("tcp", *status)

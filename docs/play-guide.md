@@ -19,7 +19,7 @@ In the game's launcher, open the Mod Manager and tick "Multiplayer Campaign". Le
 
 1. Start the helper with your own faction:
    ```
-   mpc-helper host -relay http://RELAY:8643 -me gauls
+   mpc-helper host -relay http://RELAY:8643 -me gauls -name Tom
    ```
    It prints a room code. Send it to the other players and wait until the helper lists everyone under "players in the room".
 2. In the game choose **New Game**, then **Multiplayer Campaign**, and start it. The Julii are the only choice on that screen whoever you are playing.
@@ -31,7 +31,7 @@ If the helper could not find the mod folder, or fewer than two players had joine
 **Everyone else**
 
 ```
-mpc-helper join -relay http://RELAY:8643 -room CODE -me germans
+mpc-helper join -relay http://RELAY:8643 -room CODE -me germans -name Anna
 ```
 
 Join before the host starts the campaign. After the first turn has been sent, the list of players is fixed.
