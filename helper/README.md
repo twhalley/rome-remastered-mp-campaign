@@ -39,6 +39,16 @@ Leave the helper running while you play. It remembers the room: next time, run `
 
 While it runs, the helper serves a status page on your own machine at <http://127.0.0.1:8644>: whether it is connected to the relay, the relay address and room code, the players and their factions, and whose turn it is. It refreshes itself every few seconds. Keep it on a second screen or in a small window beside the game.
 
+### On-screen label (Linux)
+
+`tools/overlay/mpc-overlay.qml` shows the same facts as a small label over the game: connected or not, whose turn it is, the players and the relay address. It is a separate click-through window that the desktop draws above everything, fed by the helper; nothing is injected into the game.
+
+```
+QT_QPA_PLATFORM=wayland qml6 tools/overlay/mpc-overlay.qml
+```
+
+It needs a Wayland desktop with layer shell (KDE Plasma 6, Sway, Hyprland) and the `layer-shell-qt` QML module. Tested on KDE Plasma 6 over the full-screen game. There is no Windows or macOS version yet.
+
 Options:
 
 - `-status ADDR`: where the status page listens, or `off`. It shows the room code, so keep it on a local address.

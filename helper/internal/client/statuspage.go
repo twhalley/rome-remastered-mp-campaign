@@ -1,6 +1,7 @@
 package client
 
 import (
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -18,22 +19,22 @@ func FactionName(id string) string {
 }
 
 type statusView struct {
-	Connected bool
-	Checked   string
-	Error     string
-	Relay     string
-	Room      string
-	You       string
-	Players   []statusPlayer
-	Headline  string
-	Detail    string
-	MyTurn    bool
+	Connected bool           `json:"connected"`
+	Checked   string         `json:"checked"`
+	Error     string         `json:"error"`
+	Relay     string         `json:"relay"`
+	Room      string         `json:"-"` // the room code is a credential: page only
+	You       string         `json:"you"`
+	Players   []statusPlayer `json:"players"`
+	Headline  string         `json:"headline"`
+	Detail    string         `json:"detail"`
+	MyTurn    bool           `json:"myTurn"`
 }
 
 type statusPlayer struct {
-	Name string
-	You  bool
-	Turn bool
+	Name string `json:"name"`
+	You  bool   `json:"you"`
+	Turn bool   `json:"turn"`
 }
 
 // view turns a snapshot into what the page shows. now is passed in for tests.
@@ -95,15 +96,21 @@ dd{margin:0;overflow-wrap:anywhere}
 </body></html>`))
 
 // StatusHandler serves a small page showing the connection, the players and
-// whose turn it is. It is meant for the player's own machine only.
+// whose turn it is, and the same facts as JSON. It is meant for the player's
+// own machine only.
 func (c *Client) StatusHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		v := view(c.Status(), time.Now())
 		w.Header().Set("Cache-Control", "no-store")
-		_ = statusTmpl.Execute(w, view(c.Status(), time.Now()))
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_ = statusTmpl.Execute(w, v)
+		case "/status.json": // for the on-screen overlay; leaves the room code out
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(v)
+		default:
+			http.NotFound(w, r)
+		}
 	})
 }

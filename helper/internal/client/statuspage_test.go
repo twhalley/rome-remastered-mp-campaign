@@ -75,6 +75,15 @@ func TestStatusPageShowsPlayersAndSurvivesAnError(t *testing.T) {
 			t.Errorf("page is missing %q", want)
 		}
 	}
+	js, err := page.Client().Get(page.URL + "/status.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer js.Body.Close()
+	data, _ := io.ReadAll(js.Body)
+	if !strings.Contains(string(data), `"headline":"Ready to start"`) || strings.Contains(string(data), room.Room) {
+		t.Errorf("status.json should carry the headline and not the room code: %s", data)
+	}
 	if resp2, _ := page.Client().Get(page.URL + "/other"); resp2.StatusCode != 404 {
 		t.Errorf("unknown path: %s", resp2.Status)
 	}

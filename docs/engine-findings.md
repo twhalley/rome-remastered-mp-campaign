@@ -61,6 +61,8 @@ Reference material: Feral's modding repo, <https://github.com/FeralInteractive/r
 - **An included file only sees persistent counters.** `set_counter` on a counter made with `declare_counter` in the main script failed with "Counter mpc_auto doesn't exist"; counters made with `declare_persistent_counter` worked.
 - **Auto setup tested in play:** two helpers in a room, new campaign, no questions, one "campaign ready" message, then hand-overs to exactly those two factions.
 - **Three copies of the game ran at once** (one visible, two hidden sessions with their own profiles).
+- **No in-game text label is available to a mod.** `show_annotations` opens Feral's built-in help callouts (the 507 `Rome.Annotations.*` strings attached to fixed interface elements), `ui_indicator` draws shapes without text, and `label_location` is for battles. None places free text on the campaign screen.
+- **A desktop overlay works instead.** A Wayland layer-shell window on the overlay layer sits above the full-screen game and passes clicks through (`tools/overlay/mpc-overlay.qml`). The game renders with Vulkan, so a Vulkan-layer overlay such as MangoHud is the other route; not tried, as it is not installed here.
 - **Starting a new campaign plays an intro video** that swallows input until skipped with Escape.
 - **The game can be driven by `xdotool` on KDE Wayland** (it is an XWayland window at 0,0). Clicks need a hover pause and a held press; see the play-test notes.
 - **"Realistic Governance" was on** in the campaign options, which is why towns without a governor could not be managed by hand.
