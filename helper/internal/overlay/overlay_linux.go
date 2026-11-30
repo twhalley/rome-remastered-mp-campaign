@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 )
 
 //go:embed mpc-overlay.qml
@@ -42,6 +43,8 @@ func run(ctx context.Context, src Source) error {
 	}
 	cmd := exec.CommandContext(ctx, bin, file, "--", src.FeedURL)
 	cmd.Env = append(os.Environ(), "QT_QPA_PLATFORM=wayland")
+	// Take the label down with the helper, however the helper ends.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
 	if err := cmd.Start(); err != nil {
 		os.RemoveAll(dir)
 		return err

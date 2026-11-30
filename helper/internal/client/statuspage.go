@@ -32,6 +32,20 @@ type statusView struct {
 	Headline  string         `json:"headline"`
 	Detail    string         `json:"detail"`
 	MyTurn    bool           `json:"myTurn"`
+	Title     string         `json:"title"`
+	Locked    bool           `json:"locked"` // the campaign has begun
+	Seq       int            `json:"turnsSent"`
+	MeReady   bool           `json:"meReady"`
+}
+
+// View is what the status page and the lobby show about the current room.
+type View = statusView
+
+// View returns the current status.
+func (c *Client) View() View {
+	v := view(c.Status(), time.Now())
+	v.Show = c.cfg.LabelVisible == nil || c.cfg.LabelVisible()
+	return v
 }
 
 type statusPlayer struct {
@@ -40,6 +54,7 @@ type statusPlayer struct {
 	You     bool   `json:"you"`
 	Turn    bool   `json:"turn"`
 	InGame  bool   `json:"inGame"` // their helper reports the game open
+	Ready   bool   `json:"ready"`  // they have said they are ready to start
 }
 
 // Label is how a player is written in a list: "Tom (Gaul)", or "Gaul".
@@ -79,6 +94,9 @@ func HUDText(v statusView) string {
 		if !p.InGame {
 			line += " - not in the game"
 		}
+		if !v.Locked && p.Ready {
+			line += " - ready"
+		}
 		if p.Turn {
 			line = "> " + line
 		} else {
@@ -106,17 +124,27 @@ func view(st Status, now time.Time) statusView {
 	}
 	turn := st.Room.Next // empty until the first turn has been sent
 	var away []string    // players whose game is not open
+	var unready []string
 	for _, f := range st.Room.Humans {
 		in := inGame(st.Room, f)
 		if !in {
 			away = append(away, who(st, f))
 		}
-		v.Players = append(v.Players, statusPlayer{Name: st.Room.Names[f], Faction: FactionName(f), You: f == st.Me, Turn: f == turn, InGame: in})
+		ready := slices.Contains(st.Room.Ready, f)
+		if !ready {
+			unready = append(unready, who(st, f))
+		}
+		v.Players = append(v.Players, statusPlayer{Name: st.Room.Names[f], Faction: FactionName(f), You: f == st.Me, Turn: f == turn, InGame: in, Ready: ready})
 	}
+	v.Title, v.Locked, v.Seq = st.Room.Title, st.Room.Locked, st.Room.Seq
+	v.MeReady = slices.Contains(st.Room.Ready, st.Me)
 	switch {
 	case !st.Room.Locked && len(st.Room.Humans) < 2:
 		v.Headline = "Waiting for other players to join"
 		v.Detail = "Give them the room code from the helper window."
+	case !st.Room.Locked && st.Room.Ready != nil && len(unready) > 0: // nil: an older relay
+		v.Headline = "Waiting for everyone to be ready"
+		v.Detail = "Not ready yet: " + strings.Join(unready, ", ") + "."
 	case !st.Room.Locked && len(away) > 0:
 		v.Headline = "Waiting for everyone to open the game"
 		v.Detail = "Not in the game yet: " + strings.Join(away, ", ") + ". Host: start the campaign once everyone is in."

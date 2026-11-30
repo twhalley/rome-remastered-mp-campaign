@@ -15,32 +15,37 @@ In the game's launcher, open the Mod Manager and tick "Multiplayer Campaign". Le
 
 ## Starting
 
+Everyone starts the helper with nothing after it:
+
+```
+mpc-helper -overlay
+```
+
+It opens its lobby page in your browser (<http://127.0.0.1:8644>). `-overlay` adds a small label over the game showing who is in, whose turn it is and whether you are connected (Windows and Linux).
+
 **Host**
 
-1. Start the helper with your own faction:
-   ```
-   mpc-helper host -relay http://RELAY:8643 -me gauls -name Tom
-   ```
-   It prints a room code. Send it to the other players and wait until the helper lists everyone under "players in the room". The label and the status page also show who has the game open: start the campaign once nobody is marked "not in the game", so that everyone is at the keyboard.
-2. In the game choose **New Game**, then **Multiplayer Campaign**, and start it. The Julii are the only choice on that screen whoever you are playing.
-3. The game already knows who is playing and starts with no questions.
-4. If nobody plays the Julii, press End Turn once more. The game moves on to the first human faction.
+1. Under "Host a new campaign", give the campaign a name, enter your own name, pick your faction, enter the relay address and press **Open a room**.
+2. Send the other players the room code shown on the page, and the relay address.
+3. The page lists everyone as they join, with "ready" and "not in the game" beside each. Press **I am ready** yourself.
+4. When everyone is ready and has the game open, choose **New Game**, then **Multiplayer Campaign** in the game, and start it. The Julii are the only choice on that screen whoever you are playing. The game already knows who is playing and starts with no questions.
+5. If nobody plays the Julii, press End Turn once. The game moves on to the first human faction.
 
-If the helper could not find the mod folder, or fewer than two players had joined, the game asks who is playing instead: groups of factions first, then the factions in each group you said Yes to. The map stays hidden until you have finished.
+If the helper could not find the mod folder, or fewer than two players had joined, the game asks who is playing instead: groups of factions first, then the factions in each group you said Yes to.
 
 **Everyone else**
 
-```
-mpc-helper join -relay http://RELAY:8643 -room CODE -me germans -name Anna
-```
+1. Under "Join a campaign", paste the room code, enter your name, pick a faction and the relay address, and press **Join**. A faction someone else has taken is refused; pick another.
+2. You can change faction on the page until the campaign starts. Press **I am ready** when you are.
+3. Open the game and wait at its main menu. When the page says it is your turn, choose **Continue**.
 
-Join before the host starts the campaign. After the first turn has been sent, the list of players is fixed.
+After the first turn has been sent, the players and factions are fixed.
 
-Next time, `mpc-helper` with nothing after it carries on with the same room and faction.
+**Coming back later**
 
-Faction names for `-me`: `romans_julii`, `romans_brutii`, `romans_scipii`, `macedon`, `egypt`, `seleucid`, `carthage`, `parthia`, `pontus`, `gauls`, `germans`, `britons`, `armenia`, `dacia`, `greek_cities`, `numidia`, `scythia`, `spain`, `thrace`.
+Start the helper again: it carries on with your most recent campaign. "Back to my campaigns" on the page lists all of them, each with its players and whose turn it is; press **Resume** on the one you want. A relay keeps a campaign for 90 days after it was last used.
 
-Add `-overlay` to either command for a small label over the game showing who is in the room, whose turn it is and whether you are connected (Windows and Linux). The same facts are on a page at <http://127.0.0.1:8644> while the helper runs.
+The same things can be done from the command line: `mpc-helper host -relay URL -me FACTION -name NAME` and `mpc-helper join -relay URL -room CODE -me FACTION -name NAME`. Faction names there: `romans_julii`, `romans_brutii`, `romans_scipii`, `macedon`, `egypt`, `seleucid`, `carthage`, `parthia`, `pontus`, `gauls`, `germans`, `britons`, `armenia`, `dacia`, `greek_cities`, `numidia`, `scythia`, `spain`, `thrace`.
 
 ## Each turn
 

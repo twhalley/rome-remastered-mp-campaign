@@ -42,7 +42,7 @@ On Linux the build also creates a lower-case `my mods` link next to `My Mods`. W
 ## Repository layout
 
 - `tools/build_mod.py`: generates the mod.
-- `helper/`: the save helper and relay (Go). The helper also shows a status page and, with `-overlay`, an on-screen label over the game (Windows and Linux).
+- `helper/`: the save helper and relay (Go). The helper has a lobby page for hosting, joining, picking factions and resuming campaigns. The helper also shows a status page and, with `-overlay`, an on-screen label over the game (Windows and Linux).
 - `tools/offscreen/game.sh`: runs and drives the game in an invisible session, for testing without taking over the desktop.
 - `docs/play-guide.md`: how to set up and play a session.
 - `docs/engine-findings.md`: what the engine does and does not allow, each item tested in play.

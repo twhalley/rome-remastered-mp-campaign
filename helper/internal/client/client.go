@@ -42,6 +42,7 @@ type Config struct {
 	Room    string // room code
 	Me      string // this player's faction id, e.g. "gauls"
 	Name    string // this player's name, shown to the others (optional)
+	Player  string // this install's private token: stops others taking the same faction
 	HUDFile string // if set, a plain-text status kept up to date for an in-game overlay
 	// LabelVisible, if set, says whether the on-screen label should show now.
 	LabelVisible func() bool
@@ -322,7 +323,12 @@ func New(cfg Config) (*Client, error) {
 
 // CreateRoom asks the relay for a new room for the given human factions.
 func CreateRoom(ctx context.Context, hc *http.Client, relayURL string, humans []string) (relay.State, error) {
-	body, _ := json.Marshal(map[string][]string{"humans": humans})
+	return CreateTitledRoom(ctx, hc, relayURL, humans, "")
+}
+
+// CreateTitledRoom is CreateRoom with a name for the campaign.
+func CreateTitledRoom(ctx context.Context, hc *http.Client, relayURL string, humans []string, title string) (relay.State, error) {
+	body, _ := json.Marshal(map[string]any{"humans": humans, "title": title})
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(relayURL, "/")+"/v1/rooms", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	return doState(hc, req)
@@ -376,11 +382,42 @@ func (c *Client) Join(ctx context.Context) (relay.State, error) {
 	if c.cfg.Name != "" {
 		q.Set("name", c.cfg.Name)
 	}
+	if c.cfg.Player != "" {
+		q.Set("player", c.cfg.Player)
+	}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.roomURL("/join?"+q.Encode()), nil)
 	st, err := doState(c.cfg.HTTP, req)
 	c.note(st, err)
 	return st, err
 }
+
+func (c *Client) post(ctx context.Context, path string, q url.Values) (relay.State, error) {
+	q.Set("faction", c.cfg.Me)
+	if c.cfg.Player != "" {
+		q.Set("player", c.cfg.Player)
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.roomURL(path+"?"+q.Encode()), nil)
+	st, err := doState(c.cfg.HTTP, req)
+	c.note(st, err)
+	return st, err
+}
+
+// SetReady tells the room whether this player is ready to start.
+func (c *Client) SetReady(ctx context.Context, ready bool) (relay.State, error) {
+	v := "0"
+	if ready {
+		v = "1"
+	}
+	return c.post(ctx, "/ready", url.Values{"ready": {v}})
+}
+
+// Leave gives this player's faction back, in a room that has not started.
+func (c *Client) Leave(ctx context.Context) (relay.State, error) {
+	return c.post(ctx, "/leave", url.Values{})
+}
+
+// Me is the faction this client plays.
+func (c *Client) Me() string { return c.cfg.Me }
 
 // Baseline joins the room and records the autosaves already in the folder so
 // that old ones are not uploaded.

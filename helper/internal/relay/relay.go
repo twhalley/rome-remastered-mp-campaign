@@ -92,6 +92,10 @@ type State struct {
 	Updated time.Time         `json:"updated"`
 	// InGame lists the factions whose helper has lately reported the game open.
 	InGame []string `json:"inGame"`
+	// Title is the campaign's name, chosen by the host. Ready lists the factions
+	// whose players have said they are ready to start.
+	Title string   `json:"title"`
+	Ready []string `json:"ready"`
 }
 
 type room struct {
@@ -100,6 +104,15 @@ type room struct {
 	changed chan struct{} // closed and replaced on every accepted upload
 	touched time.Time
 	inGame  map[string]time.Time // faction -> when its helper last reported the game open
+	owners  map[string]string    // faction -> the token of the player who took it
+	ready   map[string]bool
+}
+
+// owns reports whether the request may act for a faction: the faction is free,
+// was taken without a token (an older helper), or was taken with this token.
+func (rm *room) owns(faction, player string) bool {
+	o := rm.owners[faction]
+	return o == "" || o == player
 }
 
 // presenceTTL is how long a "game is open" report counts for.
@@ -108,8 +121,11 @@ const presenceTTL = 30 * time.Second
 // snapshot is the room's state with the list of players now in the game.
 func (s *Server) snapshot(rm *room) State {
 	st := rm.state
-	st.InGame = []string{}
+	st.InGame, st.Ready = []string{}, []string{}
 	for _, f := range st.Humans {
+		if rm.ready[f] {
+			st.Ready = append(st.Ready, f)
+		}
 		if t, ok := rm.inGame[f]; ok && s.now().Sub(t) < presenceTTL {
 			st.InGame = append(st.InGame, f)
 		}
@@ -144,7 +160,7 @@ type Options struct {
 
 // DefaultOptions suit a small public relay. A campaign save is about 1 MB.
 func DefaultOptions() Options {
-	return Options{MaxSaveBytes: 8 << 20, MaxRooms: 500, RoomTTL: 14 * 24 * time.Hour, WaitTimeout: 25 * time.Second}
+	return Options{MaxSaveBytes: 8 << 20, MaxRooms: 500, RoomTTL: 90 * 24 * time.Hour, WaitTimeout: 25 * time.Second}
 }
 
 // Server implements http.Handler.
@@ -207,6 +223,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.get(w, r, parts[2])
 	case len(parts) == 4 && parts[3] == "join" && r.Method == http.MethodPost:
 		s.join(w, r, parts[2])
+	case len(parts) == 4 && parts[3] == "ready" && r.Method == http.MethodPost:
+		s.setReady(w, r, parts[2])
+	case len(parts) == 4 && parts[3] == "leave" && r.Method == http.MethodPost:
+		s.leave(w, r, parts[2])
 	case len(parts) == 4 && parts[3] == "wait" && r.Method == http.MethodGet:
 		s.wait(w, r, parts[2])
 	case len(parts) == 4 && parts[3] == "save" && r.Method == http.MethodPut:
@@ -224,6 +244,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Humans []string `json:"humans"`
+		Title  string   `json:"title"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil && err != io.EOF {
 		fail(w, http.StatusBadRequest, "bad request body")
@@ -249,9 +270,10 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	if humans == nil {
 		humans = []string{}
 	}
-	rm := &room{state: State{Room: code, Humans: humans, Names: map[string]string{}}, changed: make(chan struct{}), touched: s.now()}
+	rm := &room{state: State{Room: code, Humans: humans, Names: map[string]string{}, Title: CleanName(req.Title)},
+		changed: make(chan struct{}), touched: s.now(), owners: map[string]string{}, ready: map[string]bool{}}
 	s.rooms[code] = rm
-	writeJSON(w, http.StatusCreated, rm.state)
+	writeJSON(w, http.StatusCreated, s.snapshot(rm))
 }
 
 // join adds a faction to a room that has not started. Joining again with a
@@ -259,13 +281,21 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 func (s *Server) join(w http.ResponseWriter, r *http.Request, code string) {
 	faction := r.URL.Query().Get("faction")
 	name := CleanName(r.URL.Query().Get("name"))
+	player := r.URL.Query().Get("player")
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rm := s.find(w, code)
 	if rm == nil {
 		return
 	}
+	if len(player) > 64 || !rm.owns(faction, player) {
+		fail(w, http.StatusConflict, "another player has already taken that faction")
+		return
+	}
 	if NextHuman(rm.state.Humans, faction) != "" {
+		if player != "" {
+			rm.owners[faction] = player
+		}
 		if name != "" {
 			rm.state.Names[faction] = name
 		}
@@ -282,9 +312,65 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request, code string) {
 		return
 	}
 	rm.state.Humans = humans
+	if player != "" {
+		rm.owners[faction] = player
+	}
 	if name != "" {
 		rm.state.Names[faction] = name
 	}
+	writeJSON(w, http.StatusOK, s.snapshot(rm))
+}
+
+// setReady records whether a player is ready to start.
+func (s *Server) setReady(w http.ResponseWriter, r *http.Request, code string) {
+	q := r.URL.Query()
+	faction := q.Get("faction")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rm := s.find(w, code)
+	if rm == nil {
+		return
+	}
+	if NextHuman(rm.state.Humans, faction) == "" || !rm.owns(faction, q.Get("player")) {
+		fail(w, http.StatusConflict, "that faction is not yours in this room")
+		return
+	}
+	rm.ready[faction] = q.Get("ready") == "1"
+	writeJSON(w, http.StatusOK, s.snapshot(rm))
+}
+
+// leave frees a faction in a room whose campaign has not started.
+func (s *Server) leave(w http.ResponseWriter, r *http.Request, code string) {
+	q := r.URL.Query()
+	faction := q.Get("faction")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rm := s.find(w, code)
+	if rm == nil {
+		return
+	}
+	if rm.state.Locked {
+		fail(w, http.StatusConflict, "the campaign has already started")
+		return
+	}
+	if !rm.owns(faction, q.Get("player")) {
+		fail(w, http.StatusConflict, "that faction is not yours in this room")
+		return
+	}
+	var keep []string
+	for _, f := range rm.state.Humans {
+		if f != faction {
+			keep = append(keep, f)
+		}
+	}
+	if keep == nil {
+		keep = []string{}
+	}
+	rm.state.Humans = keep
+	delete(rm.state.Names, faction)
+	delete(rm.owners, faction)
+	delete(rm.ready, faction)
+	delete(rm.inGame, faction)
 	writeJSON(w, http.StatusOK, s.snapshot(rm))
 }
 

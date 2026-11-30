@@ -322,3 +322,41 @@ func TestOnlyThePlayerWhoseTurnItIsCanUpload(t *testing.T) {
 		t.Fatalf("in turn: %s", resp.Status)
 	}
 }
+
+func TestFactionOwnershipReadyAndLeave(t *testing.T) {
+	ts := newTestServer(t, DefaultOptions())
+	room := createRoom(t, ts)
+	base := ts.URL + "/v1/rooms/" + room.Room
+	post := func(path string) (int, State) {
+		t.Helper()
+		resp, err := http.Post(base+path, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var st State
+		_ = json.NewDecoder(resp.Body).Decode(&st)
+		return resp.StatusCode, st
+	}
+	if code, _ := post("/join?faction=gauls&name=Tom&player=aaa"); code != http.StatusOK {
+		t.Fatalf("join: %d", code)
+	}
+	if code, _ := post("/join?faction=gauls&name=Eve&player=bbb"); code != http.StatusConflict {
+		t.Fatalf("taking another player's faction: %d", code)
+	}
+	if code, _ := post("/ready?faction=gauls&player=bbb&ready=1"); code != http.StatusConflict {
+		t.Fatalf("ready for another player's faction: %d", code)
+	}
+	if code, st := post("/ready?faction=gauls&player=aaa&ready=1"); code != http.StatusOK || strings.Join(st.Ready, ",") != "gauls" {
+		t.Fatalf("ready: %d %v", code, st.Ready)
+	}
+	if code, st := post("/join?faction=gauls&player=aaa"); code != http.StatusOK || st.Names["gauls"] != "Tom" {
+		t.Fatalf("rejoin keeps the name: %d %v", code, st.Names)
+	}
+	if code, st := post("/leave?faction=gauls&player=aaa"); code != http.StatusOK || len(st.Humans) != 0 || len(st.Ready) != 0 {
+		t.Fatalf("leave: %d %+v", code, st)
+	}
+	if code, _ := post("/join?faction=gauls&player=bbb"); code != http.StatusOK {
+		t.Fatalf("a freed faction can be taken: %d", code)
+	}
+}
