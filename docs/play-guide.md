@@ -37,7 +37,7 @@ If the helper could not find the mod folder, or fewer than two players had joine
 
 1. Under "Join a campaign", paste the room code, enter your name, pick a faction and the relay address, and press **Join**. A faction someone else has taken is refused; pick another.
 2. You can change faction on the page until the campaign starts. Press **I am ready** when you are.
-3. Open the game and wait at its main menu. When the page says it is your turn, choose **Continue**.
+3. Open the game and wait at its main menu. When the page says it is your turn, choose **Load Game** and load **Quicksave**. (Continue does not always pick the newest save.)
 
 After the first turn has been sent, the players and factions are fixed.
 
@@ -52,13 +52,13 @@ The same things can be done from the command line: `mpc-helper host -relay URL -
 **With the helper (the usual way)**
 
 1. Play your turn and press **End Turn**. The helper sends it on within a few seconds.
-2. Leave the game open and in front. Your screen shows the map's edge while the next player plays on their own machine.
+2. Leave the game open and in front. Your screen shows the map's edge and a "Waiting for ..." message while the next player plays on their own machine. Do not press End Turn again; the game will not accept it while that message is waiting.
 3. When their turn arrives, the helper loads it for you (the game's quick load, Ctrl+L) and presses End Turn for the player before you. The computer factions then move as usual, and you can watch them. If one makes you a diplomatic offer, answer it.
 4. The map opens on your faction: play.
 
 There are no questions to answer. The helper presses keys only while the game is the window in front; if you were in another window, switch back and it carries on. It uses the game's quick save slot, so do not keep a quick save of your own.
 
-Joining a campaign from the main menu (your first turn, or after restarting the game): wait for the helper to say "YOUR TURN", then choose **Continue**. The helper does the rest.
+Joining a campaign from the main menu (your first turn, or after restarting the game): wait for the helper to say "YOUR TURN", then choose **Load Game** and load **Quicksave**. The helper does the rest.
 
 On Linux this needs `xdotool` installed. Start the helper with `-auto=false` to do it by hand instead.
 

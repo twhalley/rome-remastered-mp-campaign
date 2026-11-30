@@ -280,13 +280,13 @@ form.inline{display:inline}
 <button>{{if .View.MeReady}}Not ready after all{{else}}I am ready{{end}}</button>
 </form>
 </div>
-{{if .Host}}<p>You are the host. When everyone is ready and in the game, choose <b>New Game</b>, then <b>Multiplayer Campaign</b>. The game already knows who is playing.{{if not .HaveMod}} <span class="err">The mod folder was not found, so the game will ask who is playing instead.</span>{{end}}</p>
-{{else}}<p>When everyone is ready the host starts the campaign. Your first turn arrives by itself: choose <b>Continue</b> on the game's main menu when this page says it is your turn.</p>{{end}}
+{{if .Host}}<p>You are the host. Wait until everyone is listed above as ready and in the game, and only then choose <b>New Game</b>, then <b>Multiplayer Campaign</b>. The game reads this list once, when the campaign starts; started earlier, it asks who is playing instead.{{if not .HaveMod}} <span class="err">The mod folder was not found, so the game will ask who is playing instead.</span>{{end}}</p>
+{{else}}<p>When everyone is ready the host starts the campaign. Wait at the game's main menu. When this page says it is your turn, choose <b>Load Game</b> and load <b>Quicksave</b>; the helper does the rest.</p>{{end}}
 </section>
 {{else}}
 <section>
 <h2>How to play</h2>
-{{if .Auto}}<p>Leave the game open and in front. Each turn loads by itself; play, then press End Turn. If you are at the main menu when your turn arrives, choose <b>Continue</b>.</p>
+{{if .Auto}}<p>Leave the game open and in front. Each turn loads by itself; play, then press End Turn. Press End Turn once only. If you are at the main menu when your turn arrives, choose <b>Load Game</b> and load <b>Quicksave</b>.</p>
 {{else}}<p>When it is your turn, load the save named above, answer No, then press End Turn.</p>{{end}}
 </section>
 {{end}}

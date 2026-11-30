@@ -164,6 +164,9 @@ func view(st Status, now time.Time) statusView {
 	default:
 		v.Headline = "Waiting for " + who(st, turn)
 		v.Detail = who(st, st.Room.From) + " finished at " + st.Room.Updated.Local().Format("15:04") + ". Nothing to do until your turn."
+		if st.Auto {
+			v.Detail = "Turn sent. Your next turn loads by itself: do not press End Turn."
+		}
 		if !inGame(st.Room, turn) {
 			v.Detail = who(st, turn) + " is not in the game right now. " + v.Detail
 		}

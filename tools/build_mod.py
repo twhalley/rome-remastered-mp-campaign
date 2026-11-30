@@ -271,6 +271,9 @@ def build_script(order: list[str], asked: list[str], debug_kill: str | None = No
         w(f"{T}and I_CompareCounter mpc_auto = 1\n{T}and I_CompareCounter mpc_l_{f} = 0\n")
         w(f"{T}{T}set_counter mpc_cur {n}\n")
         w(hide_map(2))
+        # A waiting message: while it is unanswered the game will not end the
+        # turn, so a second End Turn cannot run this player's copy ahead.
+        w(prompt(2, "mpc_nf", "mpc_nr", f"MPC_WAIT_{f.upper()}"))
         w(f"{T}end_monitor\n\n")
         w(f"{T}monitor_event ScriptPromptCallback I_CompareCounter mpc_tf_{f} == 1\n")
         w(f"{T}{T}set_counter mpc_tf_{f} 0\n")
@@ -362,6 +365,12 @@ def build_strings(names: dict[str, str], humans: list[str], asked: list[str], fi
             f"{{MPC_TURN_{u}_BODY}}\tIt is the turn of {n}, and the map is hidden. "
             "If you have just ended your own turn, leave the game as it is: your turn has been passed on. "
             f"If the player of {n} is at this keyboard, choose Yes to begin."
+        )
+        lines.append(f"{{MPC_WAIT_{u}_TITLE}}\tWaiting for {n}")
+        lines.append(
+            f"{{MPC_WAIT_{u}_BODY}}\tYour turn has been sent. The player of {n} is now taking their turn on their own machine. "
+            "Leave the game as it is: your next turn loads by itself when they have finished. "
+            "There is nothing to press, and you do not need to answer this message."
         )
         lines.append(f"{{MPC_LOADED_{u}_TITLE}}\tCampaign loaded: {n}")
         lines.append(
