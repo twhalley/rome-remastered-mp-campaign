@@ -135,6 +135,13 @@ dd{margin:0;overflow-wrap:anywhere}
 <dl><dt>Relay</dt><dd>{{.Relay}}</dd><dt>Room</dt><dd>{{.Room}}</dd><dt>You</dt><dd>{{.You}}</dd>{{if .Checked}}<dt>Checked</dt><dd>{{.Checked}}</dd>{{end}}</dl>
 </body></html>`))
 
+// HUD returns the status as short plain lines and whether it is this player's
+// turn, for an on-screen label.
+func (c *Client) HUD() (text string, myTurn bool) {
+	v := view(c.Status(), time.Now())
+	return HUDText(v), v.MyTurn
+}
+
 // StatusHandler serves a small page showing the connection, the players and
 // whose turn it is, and the same facts as JSON. It is meant for the player's
 // own machine only.

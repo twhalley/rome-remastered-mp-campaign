@@ -39,18 +39,17 @@ Leave the helper running while you play. It remembers the room: next time, run `
 
 While it runs, the helper serves a status page on your own machine at <http://127.0.0.1:8644>: whether it is connected to the relay, the relay address and room code, the players and their factions, and whose turn it is. It refreshes itself every few seconds. Keep it on a second screen or in a small window beside the game.
 
-### On-screen label (Linux)
+### On-screen label
 
-`tools/overlay/mpc-overlay.qml` shows the same facts as a small label over the game: connected or not, whose turn it is, the players and the relay address. It is a separate click-through window that the desktop draws above everything, fed by the helper; nothing is injected into the game.
+Start the helper with `-overlay` and it shows the same facts as a small label at the top of the screen, over the game: whose turn it is, the players by name and faction, and whether it is connected. Clicks pass through it. Nothing is injected into the game.
 
-```
-QT_QPA_PLATFORM=wayland qml6 tools/overlay/mpc-overlay.qml
-```
-
-It needs a Wayland desktop with layer shell (KDE Plasma 6, Sway, Hyprland) and the `layer-shell-qt` QML module. Tested on KDE Plasma 6 over the full-screen game. There is no Windows or macOS version yet.
+- **Windows:** the helper draws the label itself as an always-on-top window. Tested under Wine over the full-screen game, not yet on real Windows. It will sit above a windowed or borderless game; a game in exclusive full-screen mode may cover it.
+- **Linux:** the helper starts the desktop's QML runtime (`qml6`) with a built-in label. It needs a Wayland desktop with layer shell (KDE Plasma 6, Sway, Hyprland) and the `layer-shell-qt` QML module. Tested on KDE Plasma 6.
+- **macOS:** not available; use the status page.
 
 Options:
 
+- `-overlay`: show the on-screen label.
 - `-name NAME`: your name, shown to the other players beside your faction (up to 24 characters).
 - `-hud-file PATH`: also keep the status as a few lines of plain text in this file, for an overlay drawn inside the game.
 - `-status ADDR`: where the status page listens, or `off`. It shows the room code, so keep it on a local address.

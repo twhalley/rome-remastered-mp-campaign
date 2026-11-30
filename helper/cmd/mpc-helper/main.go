@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/twhalley/rome-remastered-mp-campaign/helper/internal/client"
+	"github.com/twhalley/rome-remastered-mp-campaign/helper/internal/overlay"
 	"github.com/twhalley/rome-remastered-mp-campaign/helper/internal/relay"
 )
 
@@ -128,6 +129,7 @@ func main() {
 	hudFile := fs.String("hud-file", "", "keep a plain-text status in this file, for an in-game overlay such as MangoHud")
 	saves := fs.String("saves", "", "the game's saves folder (default: found from the game's usual location)")
 	modDir := fs.String("mod-campaign-dir", "", "the mod's campaign folder, where the host's player list is written")
+	showOverlay := fs.Bool("overlay", false, "show a small label over the game: connection, players, whose turn")
 	status := fs.String("status", "127.0.0.1:8644", "address of the local status page, or \"off\"")
 	pattern := fs.String("autosave-regex", "", "file names that count as your end-of-turn autosave (default: the English name of your faction's)")
 	_ = fs.Parse(args)
@@ -205,6 +207,7 @@ func main() {
 		fatal(err)
 	}
 	saveSession(session{Relay: *relayURL, Room: *room, Me: *me, Name: *name, Saves: *saves})
+	feed := ""
 	if *status != "off" {
 		// Local only: the page shows the room code.
 		ln, err := net.Listen("tcp", *status)
@@ -214,7 +217,20 @@ func main() {
 			srv := &http.Server{Handler: c.StatusHandler(), ReadHeaderTimeout: 5 * time.Second}
 			go func() { _ = srv.Serve(ln) }()
 			defer srv.Close()
-			logf("Status page: http://%s", ln.Addr())
+			feed = "http://" + ln.Addr().String()
+			logf("Status page: %s", feed)
+		}
+	}
+	if *showOverlay {
+		err := overlay.Run(ctx, overlay.Source{
+			Text:      func() string { t, _ := c.HUD(); return t },
+			Highlight: func() bool { _, mine := c.HUD(); return mine },
+			FeedURL:   feed,
+		})
+		if err != nil {
+			logf("On-screen label not shown: %v", err)
+		} else {
+			logf("On-screen label is on. It sits above windowed and borderless games.")
 		}
 	}
 	logf("Playing %s. Watching %s", *me, *saves)
