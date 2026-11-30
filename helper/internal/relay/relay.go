@@ -398,6 +398,12 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, code string) {
 		fail(w, http.StatusBadRequest, "that faction is not a human player in this room")
 		return
 	}
+	// After the first turn only the player whose turn it is may send one, so a
+	// stray End Turn on another machine cannot replace the campaign.
+	if rm.state.Seq > 0 && from != rm.state.Next {
+		fail(w, http.StatusConflict, "it is not that faction's turn")
+		return
+	}
 	if len(rm.state.Humans) < 2 {
 		fail(w, http.StatusConflict, "nobody else has joined this room yet")
 		return

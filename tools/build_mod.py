@@ -46,6 +46,13 @@ PLAYERS_DEFAULT = (
     "; Rewritten by mpc-helper on the host's machine with the players in the room.\n"
     "; As shipped it sets nothing up, so the game asks who is playing.\n"
 )
+# Rewritten by each player's helper: which faction is played on this machine.
+LOCAL_FILE = "mpc_local.txt"
+LOCAL_DEFAULT = (
+    "; Rewritten by mpc-helper with the faction played on this machine, so the\n"
+    "; helper can load saves and move the campaign on without any questions.\n"
+    "; As shipped it sets nothing, and the game asks who is at the keyboard.\n"
+)
 MOD_FOLDER = "mp-campaign"
 NOT_PLAYABLE = {"romans_senate", "slave"}
 T = "\t"
@@ -166,8 +173,10 @@ def build_script(order: list[str], asked: list[str], debug_kill: str | None = No
     w(f"{T}declare_persistent_counter mpc_cur\n")
     w(f"{T}declare_persistent_counter mpc_boot\n")
     w(f"{T}declare_persistent_counter mpc_welcomed\n")
+    w(f"{T}declare_persistent_counter mpc_auto\n")
     for f in humans:
         w(f"{T}declare_persistent_counter mpc_h_{f}\n")
+        w(f"{T}declare_persistent_counter mpc_l_{f}\n")
     w(f"{T}declare_counter mpc_found\n")
     w(f"{T}declare_counter mpc_nf\n{T}declare_counter mpc_nr\n")
     for n in range(len(steps)):
@@ -183,6 +192,17 @@ def build_script(order: list[str], asked: list[str], debug_kill: str | None = No
     w("; touch persistent counters: an included file does not see the others.\n")
     w("; As shipped it does nothing, and the questions below are asked instead.\n\n")
     w(f"{T}include_script {PLAYERS_FILE}\n\n")
+    # mpc_auto and mpc_l_X describe this machine, not the campaign. They have to
+    # be persistent for the included file to see them, so they are cleared on
+    # every start and load before the local file sets them again.
+    w("; --- this machine: mpc_local.txt, written by the helper, says who plays here --\n")
+    w("; mpc_auto 1 means the helper loads saves and ends the turn: no questions.\n\n")
+    w(f"{T}set_counter mpc_auto 0\n")
+    for f in humans:
+        w(f"{T}set_counter mpc_l_{f} 0\n")
+    w(f"{T}include_script {LOCAL_FILE}\n\n")
+    w(f"{T}if I_CompareCounter mpc_ready = 1\n{T}and I_CompareCounter mpc_welcomed = 0\n{T}and I_CompareCounter mpc_auto = 1\n")
+    w(f"{T}{T}set_counter mpc_welcomed 1\n{T}end_if\n\n")
     w(f"{T}if I_CompareCounter mpc_ready = 1\n{T}and I_CompareCounter mpc_welcomed = 0\n")
     w(f"{T}{T}set_counter mpc_welcomed 1\n")
     w(prompt(2, "mpc_nf", "mpc_nr", "MPC_READY_AUTO"))
@@ -214,9 +234,15 @@ def build_script(order: list[str], asked: list[str], debug_kill: str | None = No
 
     w("; --- a save was loaded: hide the map and ask who is at the keyboard ----------\n\n")
     for n, f in enumerate(humans, start=1):
-        w(f"{T}if I_CompareCounter mpc_ready = 1\n{T}and I_CompareCounter mpc_cur = {n}\n")
+        w(f"{T}if I_CompareCounter mpc_ready = 1\n{T}and I_CompareCounter mpc_cur = {n}\n{T}and I_CompareCounter mpc_auto = 0\n")
         w(hide_map(2))
         w(prompt(2, f"mpc_lf_{f}", f"mpc_lr_{f}", f"MPC_LOADED_{f.upper()}"))
+        w(f"{T}end_if\n")
+        # With the helper: another player's turn stays hidden with no question
+        # (the helper presses End Turn); this machine's own turn just carries on.
+        w(f"{T}if I_CompareCounter mpc_ready = 1\n{T}and I_CompareCounter mpc_cur = {n}\n{T}and I_CompareCounter mpc_auto = 1\n")
+        w(f"{T}and I_CompareCounter mpc_l_{f} = 0\n")
+        w(hide_map(2))
         w(f"{T}end_if\n\n")
         # Yes: this is that faction's player, carry on. No: the next player is
         # picking the campaign up; the map stays hidden until their own turn.
@@ -229,9 +255,22 @@ def build_script(order: list[str], asked: list[str], debug_kill: str | None = No
     w("; --- start of a human turn: map hidden until the player answers --------------\n\n")
     for n, f in enumerate(humans, start=1):
         w(f"{T}monitor_event FactionTurnStart FactionType {f}\n{T}and I_CompareCounter mpc_h_{f} = 1\n")
+        w(f"{T}and I_CompareCounter mpc_auto = 0\n")
         w(f"{T}{T}set_counter mpc_cur {n}\n")
         w(hide_map(2))
         w(prompt(2, f"mpc_tf_{f}", f"mpc_tr_{f}", f"MPC_TURN_{f.upper()}"))
+        w(f"{T}end_monitor\n\n")
+        # With the helper there is no question: this machine's own faction gets
+        # the map straight away, anyone else's turn stays hidden.
+        w(f"{T}monitor_event FactionTurnStart FactionType {f}\n{T}and I_CompareCounter mpc_h_{f} = 1\n")
+        w(f"{T}and I_CompareCounter mpc_auto = 1\n{T}and I_CompareCounter mpc_l_{f} = 1\n")
+        w(f"{T}{T}set_counter mpc_cur {n}\n")
+        w(show_map(2, f))
+        w(f"{T}end_monitor\n\n")
+        w(f"{T}monitor_event FactionTurnStart FactionType {f}\n{T}and I_CompareCounter mpc_h_{f} = 1\n")
+        w(f"{T}and I_CompareCounter mpc_auto = 1\n{T}and I_CompareCounter mpc_l_{f} = 0\n")
+        w(f"{T}{T}set_counter mpc_cur {n}\n")
+        w(hide_map(2))
         w(f"{T}end_monitor\n\n")
         w(f"{T}monitor_event ScriptPromptCallback I_CompareCounter mpc_tf_{f} == 1\n")
         w(f"{T}{T}set_counter mpc_tf_{f} 0\n")
@@ -461,6 +500,7 @@ def main() -> int:
     (camp / "descr_strat.txt").write_bytes(strat.encode("latin-1"))
     (camp / SCRIPT_NAME).write_bytes(crlf(build_script(order, asked, args.debug_kill, args.debug_battle)))
     (camp / PLAYERS_FILE).write_bytes(crlf(PLAYERS_DEFAULT))
+    (camp / LOCAL_FILE).write_bytes(crlf(LOCAL_DEFAULT))
 
     # Feral's interface strings are overridden per language, in data/string_overrides.
     overrides = (

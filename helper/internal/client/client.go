@@ -59,6 +59,131 @@ type Config struct {
 	// GameRunning, if set, says whether this player's game is open. It is passed
 	// on to the room so the others can see who is at the keyboard.
 	GameRunning func() bool
+	// LocalFile, if set, is the mod's file naming the faction played on this
+	// machine. Writing it switches the mod to its no-questions mode; it is put
+	// back as shipped when the helper stops.
+	LocalFile string
+	// Keys, if set together with LocalFile, lets the helper load each received
+	// save and move the campaign on to this player's turn by itself.
+	Keys Keys
+}
+
+// Keys presses the game's own shortcuts.
+type Keys interface {
+	Focused() bool  // the game is the window in front
+	Load() error    // quick load (Ctrl+L)
+	EndTurn() error // end turn (Shift+Enter)
+}
+
+// LocalFileName is the script fragment the mod includes on every start and load.
+const LocalFileName = "mpc_local.txt"
+
+// QuickSaveName is the save the game's quick-load shortcut opens.
+const QuickSaveName = "save_Quicksave.sav"
+
+// LocalScript returns the fragment that tells the mod which faction is played
+// on this machine. An empty faction gives the file as shipped.
+func LocalScript(me string) string {
+	if me == "" {
+		return "; Rewritten by mpc-helper while it runs. As shipped it sets nothing.\r\n"
+	}
+	return "; Written by mpc-helper: the faction played on this machine.\r\n" +
+		"\tset_counter mpc_auto 1\r\n\tset_counter mpc_l_" + me + " 1\r\n"
+}
+
+func writeFile(path, text string) error {
+	tmp := path + ".part"
+	if err := os.WriteFile(tmp, []byte(text), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// Auto reports whether the helper loads saves by itself.
+func (c *Client) Auto() bool { return c.cfg.LocalFile != "" && c.cfg.Keys != nil }
+
+func (c *Client) setActivity(text string) {
+	c.statusMu.Lock()
+	c.activity = text
+	c.statusMu.Unlock()
+	c.writeHUD()
+}
+
+// autosaveSince reports whether the game has written an end-of-turn autosave
+// after t: the sign that an End Turn was accepted.
+func (c *Client) autosaveSince(t time.Time) bool {
+	entries, _ := os.ReadDir(c.cfg.SavesDir)
+	for _, e := range entries {
+		n := e.Name()
+		if !strings.HasPrefix(n, "save_Autosave") || !strings.HasSuffix(n, "End.sav") {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.ModTime().After(t) {
+			return true
+		}
+	}
+	return false
+}
+
+// AutoLoad puts a received save where quick load finds it, loads it and ends
+// the previous player's turn, so the game runs on to this player's own turn.
+// Keys are only pressed while the game is the window in front. every is the
+// pause between attempts and limit how long to keep trying.
+func (c *Client) AutoLoad(ctx context.Context, path string, every, limit time.Duration) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	// The stamp is taken before the copy: the autosave that proves End Turn
+	// worked can only be written after it.
+	start := time.Now().Add(-time.Second)
+	if err := writeFile(filepath.Join(c.cfg.SavesDir, QuickSaveName), string(data)); err != nil {
+		return err
+	}
+	wait := func(d time.Duration) bool {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(d):
+			return true
+		}
+	}
+	deadline := time.Now().Add(limit)
+	c.setActivity("Loading your turn. Keep the game in front.")
+	told := false
+	for !c.cfg.Keys.Focused() {
+		if !told {
+			told = true
+			c.cfg.Log("Your turn is ready: bring the game to the front and it loads by itself.")
+			c.setActivity("Bring the game to the front: your turn loads by itself.")
+		}
+		if time.Now().After(deadline) || !wait(every/4) {
+			c.setActivity("")
+			return errors.New("the game was not in front; load the quick save yourself (Ctrl+L), then press End Turn")
+		}
+	}
+	if err := c.cfg.Keys.Load(); err != nil {
+		c.setActivity("")
+		return err
+	}
+	c.setActivity("Loading your turn. The other factions move first.")
+	for time.Now().Before(deadline) {
+		if !wait(every) {
+			return ctx.Err()
+		}
+		if c.autosaveSince(start) {
+			c.setActivity("Play your turn, then press End Turn.")
+			return nil
+		}
+		if c.cfg.Keys.Focused() {
+			if err := c.cfg.Keys.EndTurn(); err != nil {
+				c.setActivity("")
+				return err
+			}
+		}
+	}
+	c.setActivity("")
+	return errors.New("the game did not move on; press End Turn yourself")
 }
 
 // PlayersFileName is the script fragment the mod includes at campaign start.
@@ -108,6 +233,7 @@ type Client struct {
 	lastOK   time.Time
 	lastErr  string
 	lastHUD  string
+	activity string // what the helper is doing for this player's turn, if anything
 }
 
 // Status is a snapshot of the helper's view of the room.
@@ -117,13 +243,16 @@ type Status struct {
 	Me        string
 	LastOK    time.Time // last successful contact with the relay
 	LastError string    // empty while the relay is answering
+	Auto      bool      // the helper loads saves by itself
+	Activity  string    // what it is doing about this player's turn right now
 }
 
 // Status returns what the helper currently knows.
 func (c *Client) Status() Status {
 	c.statusMu.Lock()
 	defer c.statusMu.Unlock()
-	return Status{Relay: c.cfg.Relay, Room: c.room, Me: c.cfg.Me, LastOK: c.lastOK, LastError: c.lastErr}
+	return Status{Relay: c.cfg.Relay, Room: c.room, Me: c.cfg.Me, LastOK: c.lastOK, LastError: c.lastErr,
+		Auto: c.Auto(), Activity: c.activity}
 }
 
 // note records the outcome of a relay request for the status page.
@@ -404,6 +533,13 @@ func (c *Client) Handle(ctx context.Context, st relay.State) error {
 	if c.cfg.OnMyTurn != nil {
 		c.cfg.OnMyTurn(st, path)
 	}
+	if c.Auto() {
+		go func() {
+			if err := c.AutoLoad(ctx, path, 3*time.Second, 10*time.Minute); err != nil && ctx.Err() == nil {
+				c.cfg.Log("automatic load: %v", err)
+			}
+		}()
+	}
 	return nil
 }
 
@@ -458,6 +594,13 @@ func (c *Client) Run(ctx context.Context) error {
 
 	if c.cfg.PlayersFile != "" {
 		go c.Lobby(ctx, 2*time.Second)
+	}
+	if c.cfg.LocalFile != "" {
+		if err := writeFile(c.cfg.LocalFile, LocalScript(c.cfg.Me)); err != nil {
+			return err
+		}
+		// Without the helper the game must ask its questions again.
+		defer func() { _ = writeFile(c.cfg.LocalFile, LocalScript("")) }()
 	}
 
 	if c.cfg.GameRunning != nil {

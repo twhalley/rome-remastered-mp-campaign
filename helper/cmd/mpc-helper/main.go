@@ -51,6 +51,7 @@ type session struct {
 	// ModDir is set for the host: the mod's campaign folder, where the list of
 	// players is written until the campaign starts.
 	ModDir string `json:"modDir,omitempty"`
+	Host   bool   `json:"host,omitempty"`
 }
 
 func sessionPath() string {
@@ -135,9 +136,11 @@ func main() {
 	showOverlay := fs.Bool("overlay", false, "show a small label over the game: connection, players, whose turn")
 	overlayAlways := fs.Bool("overlay-always", false, "keep the label on screen even when the game is not the window in front")
 	status := fs.String("status", "127.0.0.1:8644", "address of the local status page, or \"off\"")
+	auto := fs.Bool("auto", true, "load each received save and move on to your turn by pressing the game's shortcuts for you")
 	pattern := fs.String("autosave-regex", "", "file names that count as your end-of-turn autosave (default: the English name of your faction's)")
 	_ = fs.Parse(args)
 
+	resumedHost := false
 	if mode == "resume" {
 		s, ok := loadSession()
 		if !ok {
@@ -150,6 +153,7 @@ func main() {
 		if *modDir == "" {
 			*modDir = s.ModDir
 		}
+		resumedHost = s.Host
 		if *saves == "" {
 			*saves = s.Saves
 		}
@@ -177,12 +181,29 @@ func main() {
 		fmt.Printf(time.Now().Format("15:04:05")+"  "+format+"\n", args...)
 	}
 
-	playersFile := ""
-	if mode == "resume" && *modDir != "" {
-		// The host carrying on: keep the player list current until the campaign starts.
-		if info, err := os.Stat(*modDir); err == nil && info.IsDir() {
-			playersFile = filepath.Join(*modDir, client.PlayersFileName)
-		}
+	// Every player's helper tells the mod which faction is played here; only the
+	// host's writes the list of players.
+	if *modDir == "" {
+		*modDir = filepath.Join(gameDir(), "Mods/My Mods/mp-campaign/data/world/maps/campaign/imperial_campaign")
+	}
+	haveMod := false
+	if info, err := os.Stat(*modDir); err == nil && info.IsDir() {
+		haveMod = true
+	}
+	host := mode == "host" || (mode == "resume" && resumedHost)
+	playersFile, localFile := "", ""
+	var keys client.Keys
+	switch {
+	case !*auto:
+	case !haveMod:
+		logf("Mod folder not found (%s): saves will not load by themselves. Use -mod-campaign-dir to point at it.", *modDir)
+	case !overlay.KeysAvailable():
+		logf("Cannot press keys on this system (on Linux, install xdotool): saves will not load by themselves.")
+	default:
+		localFile, keys = filepath.Join(*modDir, client.LocalFileName), overlay.GameKeys{}
+	}
+	if host && haveMod {
+		playersFile = filepath.Join(*modDir, client.PlayersFileName)
 	}
 	if mode == "host" {
 		st, err := client.CreateRoom(ctx, hc, *relayURL, nil)
@@ -195,19 +216,9 @@ func main() {
 		fmt.Println("When everyone is listed below, start a new Multiplayer Campaign in the game.")
 		fmt.Println()
 
-		if *modDir == "" {
-			*modDir = filepath.Join(gameDir(), "Mods/My Mods/mp-campaign/data/world/maps/campaign/imperial_campaign")
-		}
-		if info, err := os.Stat(*modDir); err != nil || !info.IsDir() {
+		if !haveMod {
 			logf("Mod folder not found (%s): the game will ask who is playing instead. Use -mod-campaign-dir to point at it.", *modDir)
-		} else {
-			playersFile = filepath.Join(*modDir, client.PlayersFileName)
 		}
-	} else if mode == "join" {
-		*modDir = "" // only the host writes the player list
-	}
-	if playersFile == "" {
-		*modDir = ""
 	}
 
 	c, err := client.New(client.Config{
@@ -215,10 +226,17 @@ func main() {
 		SavesDir: *saves, Pattern: re, HTTP: hc, Log: logf,
 		PlayersFile:  playersFile,
 		GameRunning:  func() bool { return overlay.GameRunning(*saves) },
+		LocalFile:    localFile,
+		Keys:         keys,
 		LabelVisible: func() bool { return *overlayAlways || overlay.GameFocused() },
 		OnMyTurn: func(st relay.State, path string) {
 			name := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "save_"), ".sav")
 			logf("YOUR TURN. %s has finished.", client.PlayerLabel(st, st.From))
+			if keys != nil {
+				logf("Loading it for you: keep the game in front. (By hand: Ctrl+L, then End Turn.)")
+				notify("Your turn", client.PlayerLabel(st, st.From)+" has finished. Your turn loads by itself when the game is in front.")
+				return
+			}
 			logf("In the game: Load Game (the pause menu has it too), choose \"%s\", answer No, then press End Turn.", name)
 			notify("Your turn", client.PlayerLabel(st, st.From)+" has finished. Load \""+name+"\", answer No and press End Turn.")
 		},
@@ -226,7 +244,7 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	saveSession(session{Relay: *relayURL, Room: *room, Me: *me, Name: *name, Saves: *saves, ModDir: *modDir})
+	saveSession(session{Relay: *relayURL, Room: *room, Me: *me, Name: *name, Saves: *saves, ModDir: *modDir, Host: host})
 	feed := ""
 	if *status != "off" {
 		// Local only: the page shows the room code.

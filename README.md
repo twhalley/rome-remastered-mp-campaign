@@ -14,7 +14,9 @@ Status: the mod works on Linux in testing (patch 2.0.5). It has not been played 
 ## Limits you should know about
 
 - **Taxes are set by the game.** Every hand-over puts the incoming faction's towns on automatic tax. Building and recruitment stay under the player's control. The engine offers no way to prevent or undo this.
-- **Messages do not open by themselves.** They arrive in the alerts list; pressing End Turn, or clicking the alert, opens the message with its Yes and No buttons.
+- **You do not see the other players move.** Each player takes their turn on their own machine; the others see the result when the turn arrives. The campaign has no network code to show it live.
+- **With the helper there is nothing to load or answer.** It loads each received turn with the game's quick-load key and presses End Turn for the previous player, so the game runs on to your turn. It presses keys only while the game is in front, and it uses the quick save slot. Checked on Linux in test sessions; the Windows key presses are written but not yet run on Windows.
+- **Without the helper, messages do not open by themselves.** They arrive in the alerts list; pressing End Turn, or clicking the alert, opens the message with its Yes and No buttons.
 - **No battle has two human commanders.** On your own turn you fight as usual; when the target is another player's army the computer leads it. This is how the engine is reported to behave and how Feral describe it; it has not been tested here yet.
 - **The host always starts as the Julii**, the only faction offered on the campaign screen; who actually plays what is chosen in the setup messages. If nobody plays the Julii, press End Turn once after setup to pass to the first player.
 - **With the mod on, the single-player Imperial Campaign is replaced.** Its menu button reads "Multiplayer Campaign". Turn the mod off to play alone, or build with `--separate-campaign` to keep both (see below).

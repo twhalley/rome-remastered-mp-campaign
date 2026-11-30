@@ -306,3 +306,19 @@ func TestPresenceIsReportedAndExpires(t *testing.T) {
 		t.Fatalf("stale report should expire: %v", st.InGame)
 	}
 }
+
+func TestOnlyThePlayerWhoseTurnItIsCanUpload(t *testing.T) {
+	ts := newTestServer(t, DefaultOptions())
+	room := createRoom(t, ts, "gauls", "germans")
+	base := ts.URL + "/v1/rooms/" + room.Room
+	if resp := put(t, base+"/save?from=gauls&name=save_a.sav", []byte("one")); resp.StatusCode != http.StatusOK {
+		t.Fatalf("first turn: %s", resp.Status)
+	}
+	// A stray End Turn on the Gaul's machine must not replace the campaign.
+	if resp := put(t, base+"/save?from=gauls&name=save_a.sav", []byte("two")); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("out of turn: %s", resp.Status)
+	}
+	if resp := put(t, base+"/save?from=germans&name=save_b.sav", []byte("three")); resp.StatusCode != http.StatusOK {
+		t.Fatalf("in turn: %s", resp.Status)
+	}
+}

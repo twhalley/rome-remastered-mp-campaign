@@ -127,6 +127,12 @@ func view(st Status, now time.Time) statusView {
 		v.MyTurn = true
 		v.Headline = "Your turn: " + FactionName(st.Me)
 		v.Detail = "Load \"" + ReceivedLabel(st.Room.Name) + "\", answer No, then press End Turn."
+		if st.Auto {
+			v.Detail = "Play your turn, then press End Turn."
+			if st.Activity != "" {
+				v.Detail = st.Activity
+			}
+		}
 	default:
 		v.Headline = "Waiting for " + who(st, turn)
 		v.Detail = who(st, st.Room.From) + " finished at " + st.Room.Updated.Local().Format("15:04") + ". Nothing to do until your turn."
